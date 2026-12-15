@@ -42,18 +42,36 @@ Note: the draft's separate `safe_click`/`safe_fill` retry wrappers were NOT adde
 the click/fill logic stays in apply.py and now uses `settle` + the reason/screenshot
 layer. Revisit retry-wrappers only if a specific portal needs them.
 
-### A2. Semantic search + dedup  (reuse Ollama — no new tech)
-Why: matching is lexical-only (TF-IDF + keywords) → misses paraphrases; the feed
-shows cross-portal reposts 3×.
-- [ ] Pull a small **embedding model** into the existing Ollama container
-      (e.g. `nomic-embed-text` / `all-minilm`); `OllamaClient.embed()`.
-- [ ] Store job + resume embeddings as native Postgres `float8[]` (NO pgvector).
-      Migration + `models` column.
-- [ ] **Hybrid score** = lexical (existing) + semantic (embedding cosine).
-      Precompute resume vectors once (stop re-fitting a vectorizer per pair).
-- [ ] Embed only NEW jobs, batched, on-demand (model loads for the embed step only).
-- [ ] **Near-duplicate detection** (job↔job cosine) → merge reposts.
-- [ ] Frontend (needed option): **semantic search box** in the Feed.
+### A2. Semantic search + dedup  (reuse Ollama — no new tech)  [DONE — local]
+Why: matching was lexical-only (TF-IDF + keywords) → missed paraphrases; the feed
+showed cross-portal reposts 3×.
+- [x] `nomic-embed-text` (274MB) in the existing Ollama container — AUTO-PULLED
+      on first pipeline run; `OllamaClient.embed()` (batched /api/embed, one model
+      load per batch; OLLAMA_KEEP_ALIVE unloads it after 30s).
+- [x] Job + resume embeddings as native Postgres `float8[]`
+      (`ARRAY(Float).with_variant(JSON(), "sqlite")` for the migration test).
+      Migration `d6f8a0b2c4e1` (head) + `jobs.duplicate_of` self-FK.
+- [x] **Hybrid score** = 60% lexical (existing, unchanged) + 40% embedding cosine
+      (window 0.30–0.70 → 0–100). If either vector is missing (Ollama down, model
+      not pulled, legacy rows) the score is EXACTLY the old lexical one — the
+      semantic layer can never make matching worse. Resume vectors computed ONCE,
+      reused for all jobs.
+- [x] Pipeline step 2: embed resumes + jobs missing vectors (batched, ≤3000/run,
+      most recent first) → one-shot rescore of previously-scored jobs so the whole
+      board is on one scale. Runs between scrape (browser closed) and LLM — never
+      both heavy things in RAM at once.
+- [x] **Near-duplicate merge**: cosine ≥ 0.92, same job_type, 45-day window,
+      newer→older direction rule. Duplicates: hidden from Feed by default
+      (`include_duplicates=true` to show), NEVER auto-applied to.
+- [x] Frontend (needed option): Feed search is now semantic (exact-title hits
+      first, then embedding-ranked hits with a "semantic" badge); subtitle notes
+      reposts are auto-hidden.
+- [x] Kill switch: `EMBEDDING_ENABLED=false` in .env → pure lexical everywhere.
+- [x] Tests: 4 new matcher tests + 7 embedding/dedup tests + migration head update.
+      End-to-end smoke vs a fake Ollama proved: embed→score→dedup→search→hiding.
+Note: SQLite stores JSON None as the string 'null' (SQLAlchemy behavior) so
+`embedding IS NULL` matches nothing there — the SQLite path (tests only) scans in
+Python; Postgres (prod) uses the real NULL fast path.
 
 ### A3. Run history + persisted run-state
 Why: run state is in-memory → lost on restart; no history of past runs.
@@ -105,8 +123,8 @@ Why: run state is in-memory → lost on restart; no history of past runs.
 ## Log (batch → commit)
 | Batch | Description | Commit | Status |
 |---|---|---|---|
-| A1 | Automation reliability layer | `822810c` | ✅ built (not pushed yet) |
-| A2 | Semantic search + dedup | _pending_ | ⬜ |
+| A1 | Automation reliability layer | `822810c` | ✅ pushed (`49a67c8`) |
+| A2 | Semantic search + dedup | _pending_ | 🔨 built locally (tests green) |
 | A3 | Run history + persisted run-state | _pending_ | ⬜ |
 | B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
 | B2 | Tailored resume + ATS check | _pending_ | ⬜ |

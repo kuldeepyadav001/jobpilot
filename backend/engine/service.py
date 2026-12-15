@@ -51,8 +51,11 @@ def score_unmatched_jobs(db: Session) -> int:
         jd_text = f"{job.title} {job.description or ''}"
         # Pass title + job_type so internships get the bounded role-title relevance
         # term (their JDs are diluted with boilerplate, but titles are on-point).
+        # Pass job.embedding (when present) so the hybrid score uses the semantic
+        # blend; jobs without a vector score exactly as before (lexical only).
         best_resume, score = select_best_resume(
-            jd_text, active_resumes, title=job.title or "", job_type=job.job_type or "job"
+            jd_text, active_resumes, title=job.title or "", job_type=job.job_type or "job",
+            job_embedding=job.embedding,
         )
         job.match_score = score
         scored_count += 1
@@ -60,3 +63,25 @@ def score_unmatched_jobs(db: Session) -> int:
     db.commit()
     logger.info(f"Scored {scored_count} jobs using hybrid matching.")
     return scored_count
+
+
+def rescore_scored_jobs(db: Session) -> int:
+    """One-shot rescore of ALREADY-scored jobs (after the semantic layer first
+    becomes available, so the whole board sits on the hybrid scale). Reuses the
+    exact same scorer as new jobs, so nothing else changes. Returns the count."""
+    scored_jobs = db.query(Job).filter(Job.match_score.isnot(None)).all()
+    if not scored_jobs:
+        return 0
+    active_resumes = db.query(Resume).filter(Resume.is_active == True).all()  # noqa: E712
+    if not active_resumes:
+        return 0
+    for job in scored_jobs:
+        jd_text = f"{job.title} {job.description or ''}"
+        _, score = select_best_resume(
+            jd_text, active_resumes, title=job.title or "", job_type=job.job_type or "job",
+            job_embedding=job.embedding,
+        )
+        job.match_score = score
+    db.commit()
+    logger.info(f"Rescored {len(scored_jobs)} previously-scored jobs onto the hybrid scale.")
+    return len(scored_jobs)

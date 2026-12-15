@@ -5,8 +5,9 @@ from loguru import logger
 from core.database import SessionLocal
 from core.config import settings
 from scrapers.service import run_all_scrapers, _is_internships_only
-from engine.service import score_unmatched_jobs
+from engine.service import score_unmatched_jobs, rescore_scored_jobs
 from engine.matcher import select_best_resume
+from engine.embeddings import prepare_semantic_layer
 from engine.application_service import execute_job_application
 from engine.email_tracker import scan_inbox
 from ai.cover_letter import generate_tailored_cover_letter
@@ -34,6 +35,7 @@ def select_apply_targets(db: Session, threshold: int, target_count: int, min_sal
         .filter(Job.is_applied == False)
         .filter(Job.is_blacklisted == False)
         .filter(Job.match_score.isnot(None))
+        .filter(Job.duplicate_of.is_(None))  # never auto-apply to a repost (A2 dedup)
     )
     if threshold > 0:
         q = q.filter(Job.match_score >= threshold)
@@ -83,8 +85,13 @@ async def _run_apply_step(db: Session):
                         f"for '{job.title}'.")
             continue
         # Pick the single BEST resume for THIS job (auto-pick best resume).
+        # Same inputs as the scoring step (title, job_type, embedding) so the
+        # pick matches the stored match_score.
         jd_text = f"{job.title} {job.description or ''}"
-        best_resume, best_score = select_best_resume(jd_text, active_resumes)
+        best_resume, best_score = select_best_resume(
+            jd_text, active_resumes, title=job.title or "", job_type=job.job_type or "job",
+            job_embedding=job.embedding,
+        )
         if best_resume is None:
             logger.warning(f"[Pipeline] No best resume could be selected for '{job.title}'. Skipping.")
             continue
@@ -188,7 +195,24 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
         set_step("Scraping done — saving jobs…")
         logger.info(f"[Pipeline] Scraped jobs statistics: {scrape_stats}")
 
-        # STEP 2: Score Jobs
+        # STEP 2: Semantic layer (embeddings + near-dup merge) then Score Jobs.
+        # Runs here — AFTER the scrapers' browser is closed and BEFORE any LLM —
+        # so the embedding model and the browser are never both in RAM at once.
+        # prepare_semantic_layer NEVER raises: on any Ollama problem it just
+        # returns zeros and scoring falls back to the pure-lexical path.
+        set_step("Embedding new jobs (semantic matching)…")
+        embed_stats = await prepare_semantic_layer(db)
+        if embed_stats["jobs"] or embed_stats["resumes"]:
+            logger.info(f"[Pipeline] Semantic layer: +{embed_stats['jobs']} job / +{embed_stats['resumes']} resume "
+                        f"vector(s), {embed_stats['duplicates']} repost(s) merged.")
+        # One-shot: previously-scored jobs just got their first vectors, so their
+        # stored scores are on the old lexical scale. Rescore them onto the
+        # hybrid scale so the whole board is comparable.
+        if embed_stats["rescore_needed"]:
+            set_step("Rescoring existing jobs (semantic layer enabled)…")
+            rescored = rescore_scored_jobs(db)
+            logger.info(f"[Pipeline] Rescored {rescored} existing jobs onto the hybrid scale.")
+
         set_step("Scoring jobs against your resumes…")
         logger.info("[Pipeline] Step 2/5: Scoring new listings...")
         scored_count = score_unmatched_jobs(db)

@@ -1,6 +1,9 @@
-from sqlalchemy import Column, Integer, String, Text, Float, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Float, Boolean, DateTime, ForeignKey, JSON, ARRAY
 from sqlalchemy.sql import func
 from core.database import Base
+
+# Embedding vector: native float8[] on Postgres; JSON array on SQLite (tests only).
+EMBEDDING_TYPE = ARRAY(Float).with_variant(JSON(), "sqlite")
 
 
 class Job(Base):
@@ -20,3 +23,8 @@ class Job(Base):
     match_score = Column(Float, nullable=True, index=True)
     is_applied = Column(Boolean, default=False, index=True)
     is_blacklisted = Column(Boolean, default=False)
+    # A2 semantic layer: embedding of title+description (nomic-embed-text, 768-dim).
+    embedding = Column(EMBEDDING_TYPE, nullable=True)
+    # Near-duplicate repost: set to the id of the canonical job this one is a
+    # repost of. Duplicate jobs are hidden from the Feed and never auto-applied.
+    duplicate_of = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)

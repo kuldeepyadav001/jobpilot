@@ -32,10 +32,12 @@ services:
       # (less heat/lag between runs).
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MAX_LOADED_MODELS: "1"
-      # Load the model from disk only when a cover letter is requested, then drop
-      # it back to disk 30s after the last request. Keeps the 1.5B model OUT of RAM
-      # during scrape/apply (it's only resident during the letter phase) so the
-      # browser and the LLM are never both eating RAM at once.
+      # Load the model from disk only when it's needed (cover letters, or the
+      # embedding step for semantic matching/dedup), then drop it back to disk
+      # 30s after the last request. Keeps models OUT of RAM during scrape/apply
+      # so the browser and the LLM/embedder are never both eating RAM at once.
+      # (nomic-embed-text, the small embedding model, is auto-pulled on first
+      # pipeline run if not already present — one-time ~274MB.)
       OLLAMA_KEEP_ALIVE: "30s"
     volumes:
       - ollama_data:/root/.ollama

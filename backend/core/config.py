@@ -20,6 +20,25 @@ class Settings(BaseSettings):
     # Ollama
     ollama_base_url: str = "http://ollama:11434"
     ollama_model: str = "qwen2.5:1.5b"
+    # SEMANTIC LAYER (A2): small embedding model for hybrid matching + near-dup
+    # detection. It is AUTO-PULLED by the Ollama container on first use (~274MB
+    # one-time download) and — like the LLM — lives on disk, loaded only for the
+    # embed step (OLLAMA_KEEP_ALIVE unloads it 30s later), so the browser and the
+    # embedder are never both in RAM at once.
+    embedding_model: str = "nomic-embed-text"
+    # Kill switch: when false the pipeline/search skip embedding entirely and
+    # matching degrades to the pure-lexical score (old behavior).
+    embedding_enabled: bool = True
+    # Weight of the semantic (embedding cosine) term in the hybrid match score.
+    # The rest is the existing lexical score (keyword coverage + TF-IDF + title).
+    semantic_weight: float = 0.40
+    # Near-duplicate (repost) detection: raw cosine >= this between two job
+    # embeddings of the same job_type => the newer one is flagged as a duplicate
+    # (hidden from the Feed, never auto-applied to).
+    duplicate_threshold: float = 0.92
+    # Only compare new jobs against jobs scraped within this many days (keeps the
+    # duplicate check cheap; older jobs are pruned by the weekly cleanup anyway).
+    duplicate_window_days: int = 45
     # Where apply-failure screenshots are saved (viewable in the UI + on the host).
     # In Docker this is /app/screenshots (mounted as a volume, see docker-compose.yml).
     screenshot_dir: str = "/app/screenshots"

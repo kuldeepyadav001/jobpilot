@@ -3,6 +3,8 @@ from typing import List, Tuple, Optional, Union
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from loguru import logger
+from core.config import settings
+from engine.vecmath import cosine as semantic_cosine, normalize_semantic
 from models.resume import Resume
 
 
@@ -111,13 +113,21 @@ def _title_relevance(title: str, tags: List[str], max_bonus: float = 18.0, cap: 
 
 
 def compute_hybrid_match_score(resume: Resume, job_description: str,
-                               title: str = "", job_type: str = "job") -> float:
+                               title: str = "", job_type: str = "job",
+                               job_embedding: Optional[List[float]] = None) -> float:
     """
     Combines Keyword Coverage + TF-IDF Contextual Similarity + a bounded
     role-title term. Produces realistic ATS scores in the 30% - 95% range.
 
     `title`/`job_type` are optional; when omitted the title term contributes 0 so
     existing (job-oriented) callers are unchanged.
+
+    SEMANTIC TERM (A2): when both the job and the resume carry embedding vectors,
+    the lexical score is blended with the embedding cosine (weight
+    `settings.semantic_weight`). This catches paraphrased / differently-worded
+    relevance that pure keyword+TF-IDF matching misses. When either vector is
+    missing (Ollama down, model not pulled, legacy rows) the score is EXACTLY the
+    old lexical score — the semantic layer can never make matching worse.
     """
     cleaned_jd = clean_text(job_description)
     if not cleaned_jd:
@@ -147,15 +157,27 @@ def compute_hybrid_match_score(resume: Resume, job_description: str,
             logger.debug(f"TF-IDF calculation fallback: {e}")
             tfidf_score = 0.0
 
-    # 3. Weighted Final Score.
-    # TF-IDF is the stronger, model-free signal of real relevance, so it now gets
-    # more weight (45%) than before. Keyword coverage (55%) confirms hard-skill
-    # presence. Rebalancing lifts well-matched jobs into a full ~70-95 range while
-    # keeping the ranking honest.
+    # 3. Weighted Lexical Score.
+    # TF-IDF is the stronger, model-free signal of real relevance, so it gets more
+    # weight (45%) than keyword coverage (55%), which confirms hard-skill presence.
     if tags:
-        final_score = (coverage_score * 0.55) + (tfidf_score * 0.45)
+        lexical_score = (coverage_score * 0.55) + (tfidf_score * 0.45)
     else:
-        final_score = tfidf_score
+        lexical_score = tfidf_score
+
+    # 3b. Semantic blend (A2): embedding cosine for job vs resume, weighted.
+    # Only when BOTH vectors exist; otherwise byte-for-byte the old score.
+    if job_embedding and resume.embedding:
+        try:
+            raw = semantic_cosine(job_embedding, resume.embedding)
+            semantic_score = normalize_semantic(raw)
+            w = float(settings.semantic_weight)
+            final_score = lexical_score * (1.0 - w) + semantic_score * w
+        except Exception as e:
+            logger.debug(f"Semantic blend fallback to lexical: {e}")
+            final_score = lexical_score
+    else:
+        final_score = lexical_score
 
     # 4. Bounded role-title relevance (mostly helps internships, whose concise
     # titles carry real signal but whose JDs are diluted with boilerplate). It only
@@ -189,11 +211,13 @@ def compute_match_score(resume_input: Union[Resume, str], job_description: str) 
 
 
 def select_best_resume(job_description: str, resumes: List[Resume],
-                       title: str = "", job_type: str = "job") -> Tuple[Optional[Resume], float]:
+                       title: str = "", job_type: str = "job",
+                       job_embedding: Optional[List[float]] = None) -> Tuple[Optional[Resume], float]:
     """
     Evaluates all active resumes against a job description.
     Returns the highest-scoring (Resume, score) tuple. `title`/`job_type` are
-    forwarded to the scorer so internships get a fair, bounded title-relevance term.
+    forwarded to the scorer so internships get a fair, bounded title-relevance
+    term; `job_embedding` (when the job has one) enables the semantic blend.
     """
     best_resume: Optional[Resume] = None
     highest_score: float = -1.0
@@ -202,7 +226,8 @@ def select_best_resume(job_description: str, resumes: List[Resume],
         if not resume.is_active:
             continue
 
-        score = compute_hybrid_match_score(resume, job_description, title=title, job_type=job_type)
+        score = compute_hybrid_match_score(resume, job_description, title=title, job_type=job_type,
+                                           job_embedding=job_embedding)
         if score > highest_score:
             highest_score = score
             best_resume = resume

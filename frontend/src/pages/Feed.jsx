@@ -43,16 +43,16 @@ export default function Feed() {
         <div>
           <h2 className="text-2xl font-bold text-ink tracking-tight">Job Feed</h2>
           <p className="text-xs font-semibold text-ink-faint mt-0.5">
-            {data?.total ? `${data.total} total jobs discovered across all portals` : 'Browse and inspect scraped opportunities'}
+            {data?.total ? `${data.total} jobs across all portals · near-duplicate reposts auto-hidden` : 'Browse and inspect scraped opportunities'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" />
-            <input type="text" placeholder="Search keyword..." value={search}
+            <input type="text" placeholder="Search jobs… (understands meaning)" value={search}
               onChange={e => { setSearch(e.target.value); setPage(1) }}
-              className="input pl-9 w-48" />
+              className="input pl-9 w-56" />
           </div>
           {/* Jobs vs Internships — keeps them a little separate */}
           <div className="inline-flex items-center gap-1 bg-surface2 border border-line rounded-lg p-1">
@@ -113,6 +113,12 @@ export default function Feed() {
                           {job.job_type === 'internship' ? 'I' : 'J'}
                         </span>
                         <span className="text-[10px] uppercase font-bold text-ink-faint bg-surface2 px-2 py-0.5 rounded">{job.portal}</span>
+                        {job.matched_by === 'semantic' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-info/10 text-info border border-info/30"
+                                title="Found by semantic search (meaning, not exact title match)">
+                            semantic
+                          </span>
+                        )}
                         {job.is_applied && (
                           <span className="text-[10px] font-bold bg-brand-soft text-brand px-2 py-0.5 rounded-full flex items-center gap-1">
                             <CheckCircle className="w-3 h-3" /> Applied

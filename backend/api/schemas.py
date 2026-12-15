@@ -18,6 +18,9 @@ class JobOut(BaseModel):
     match_score: Optional[float]
     is_applied: bool
     scraped_at: Optional[datetime]
+    # Only set during a search: "text" = exact-title hit, "semantic" = surfaced
+    # by the embedding similarity (Feed shows a badge so you can tell them apart).
+    matched_by: Optional[str] = None
 
     class Config:
         from_attributes = True

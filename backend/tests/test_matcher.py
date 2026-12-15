@@ -108,3 +108,50 @@ def test_internship_title_term_raises_score():
     base = compute_hybrid_match_score(resume, jd)
     with_title = compute_hybrid_match_score(resume, jd, title="Python Django Developer", job_type="internship")
     assert with_title > base
+
+
+# --- A2: semantic (embedding) blend -------------------------------------------
+
+def test_semantic_blend_lifts_paraphrased_match():
+    # Low lexical overlap, but the job and resume vectors point the same way
+    # (cosine 1.0 -> normalized 100). The blend must lift the score above the
+    # pure-lexical one.
+    resume = _resume("I design and ship backend services.", ["backend"])
+    resume.embedding = [1.0, 0.0, 0.0]
+    jd = "We build cloud platforms for developers. Strong systems design expected."
+    assert compute_hybrid_match_score(resume, jd, job_embedding=[1.0, 0.0, 0.0]) \
+        > compute_hybrid_match_score(resume, jd)
+
+
+def test_missing_vectors_reproduce_old_lexical_score_exactly():
+    # No embedding anywhere => byte-for-byte the pre-A2 lexical score.
+    resume = _resume(
+        "Python backend developer with FastAPI and PostgreSQL.",
+        ["python", "fastapi", "postgresql"],
+    )
+    jd = "Python backend role. FastAPI, PostgreSQL, Docker."
+    assert compute_hybrid_match_score(resume, jd, job_embedding=None) \
+        == compute_hybrid_match_score(resume, jd)
+    # Only the job vector present (resume never embedded) => also pure lexical.
+    assert compute_hybrid_match_score(resume, jd, job_embedding=[0.2, 0.9]) \
+        == compute_hybrid_match_score(resume, jd)
+
+
+def test_unrelated_embeddings_do_not_inflate_score():
+    # Orthogonal vectors (cosine 0, below the window) => normalized 0, so the
+    # blended score is at most the lexical score (it only ever loses weight).
+    resume = _resume("Florist who arranges flowers.", ["flowers"])
+    resume.embedding = [0.0, 1.0]
+    jd = "Backend python engineer. FastAPI, SQL."
+    lex = compute_hybrid_match_score(resume, jd)
+    blended = compute_hybrid_match_score(resume, jd, job_embedding=[1.0, 0.0])
+    assert blended <= lex + 1e-9
+
+
+def test_normalize_semantic_window_is_clamped():
+    from engine.vecmath import normalize_semantic
+    assert normalize_semantic(0.10) == 0.0          # below window
+    assert normalize_semantic(0.30) == 0.0          # window floor
+    assert normalize_semantic(0.50) == 50.0         # midpoint
+    assert normalize_semantic(0.70) == 100.0        # window ceiling
+    assert normalize_semantic(0.95) == 100.0        # clamped above

@@ -47,8 +47,18 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
         job_cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
         assert "job_type" in job_cols
 
+        # A1: why-a-apply-failed reason + screenshot on applications
+        app_cols = {r[1] for r in conn.execute("PRAGMA table_info(applications)")}
+        assert {"failure_reason", "screenshot_path"}.issubset(app_cols)
+
+        # A2: embedding vectors + near-duplicate flag
+        assert "embedding" in job_cols
+        assert "duplicate_of" in job_cols
+        resume_cols = {r[1] for r in conn.execute("PRAGMA table_info(resumes)")}
+        assert "embedding" in resume_cols
+
         # Alembic version recorded at head
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        assert version == "b4e6c8d9a1f2"
+        assert version == "d6f8a0b2c4e1"
     finally:
         conn.close()
