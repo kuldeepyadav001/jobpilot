@@ -105,7 +105,7 @@ Why: run state is in-memory → lost on restart; no history of past runs.
 ## Log (batch → commit)
 | Batch | Description | Commit | Status |
 |---|---|---|---|
-| A1 | Automation reliability layer | _pending_ | 🔨 in progress |
+| A1 | Automation reliability layer | `822810c` | ✅ built (not pushed yet) |
 | A2 | Semantic search + dedup | _pending_ | ⬜ |
 | A3 | Run history + persisted run-state | _pending_ | ⬜ |
 | B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
