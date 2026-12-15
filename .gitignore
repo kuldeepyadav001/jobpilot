@@ -16,6 +16,9 @@ venv/
 # Resume files (personal data)
 backend/resumes/
 
+# Apply-failure screenshots (debugging)
+backend/screenshots/
+
 # DB
 postgres_data/
 

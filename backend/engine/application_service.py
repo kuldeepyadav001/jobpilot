@@ -86,24 +86,14 @@ async def execute_job_application(
         logger.warning(f"[Apply Service] Skipping '{job.title}' — daily cap reached for {job.portal}.")
         return None
 
-    # --- SMART ROUTING (if method is 'auto') ---
-    if method == "auto":
-        from engine.apply import PlaywrightApplyEngine  # lazy: avoid importing Playwright otherwise
-        engine = PlaywrightApplyEngine(headless=True)
-        detected_method, detected_email = await engine.detect_apply_method(job.url, job.portal)
-        method = detected_method
-        if detected_email:
-            recipient_email = detected_email
-        logger.info(f"[Smart Route] Job '{job.title}' routed to: {method}")
-
-    # --- MANUAL APPLY: Just flag it, don't actually apply ---
+    # --- MANUAL APPLY: just flag it, don't actually apply (no browser) ---
     if method == "manual":
         new_app = Application(
             job_id=job.id,
             resume_id=resume.id,
             method="manual",
             status="needs_manual_action",
-            cover_letter=cover_letter
+            cover_letter=cover_letter,
         )
         db.add(new_app)
         db.flush()
@@ -114,65 +104,72 @@ async def execute_job_application(
         logger.info(f"[Apply Service] Flagged for manual apply: '{job.title}'")
         return new_app
 
-    # --- CREATE APPLICATION RECORD ---
+    # --- AUTO / PORTAL: run the browser step in ONE session (detect + apply) ---
+    if method in ("auto", "portal"):
+        from engine.apply import PlaywrightApplyEngine  # lazy: avoid importing Playwright otherwise
+        engine = PlaywrightApplyEngine(headless=True)
+        result = await engine.run_apply(job.url, job.portal, cover_letter, method=method)
+
+        # Auto-detection may find a recruiter mailto on the page -> send it below.
+        if result.status == "email" and result.email:
+            recipient_email = result.email
+            method = "email"
+        else:
+            final_status = result.status  # "applied" | "needs_manual_action"
+            failure_reason = None if final_status == "applied" else result.reason
+            new_app = Application(
+                job_id=job.id,
+                resume_id=resume.id,
+                method=result.method or method,
+                status=final_status,
+                cover_letter=cover_letter,
+                failure_reason=failure_reason,
+                screenshot_path=result.screenshot_path,
+            )
+            db.add(new_app)
+            db.flush()
+            job.is_applied = final_status in ("applied", "needs_manual_action")
+            log_status_change(db, new_app.id, "none", final_status, "auto")
+            # Daily budget is consumed ONLY by a real submission.
+            if final_status == "applied":
+                record_apply(db, job.portal, job.id, result.method or method)
+            db.commit()
+            logger.info(f"[Apply Service] '{job.title}' -> {final_status} (reason={result.reason})")
+            return new_app
+
+    # --- EMAIL APPLY (explicit, or resolved from auto) ---
+    from engine.browser_actions import REASON_NO_RECIPIENT, REASON_EMAIL_FAILED
+    failure_reason = None
+    if not recipient_email:
+        logger.error("[Apply Service] No recipient email for email route.")
+        final_status = "failed"
+        failure_reason = REASON_NO_RECIPIENT
+    else:
+        success = send_job_application_email(
+            to_email=recipient_email,
+            subject=f"Application - {job.title}",
+            body_text=cover_letter,
+            resume_path=resume.file_path,
+            resume_name=os.path.basename(resume.file_path)
+        )
+        final_status = "applied" if success else "failed"
+        if not success:
+            failure_reason = REASON_EMAIL_FAILED
+
     new_app = Application(
         job_id=job.id,
         resume_id=resume.id,
-        method=method,
-        status="pending",
-        cover_letter=cover_letter
+        method="email",
+        status=final_status,
+        cover_letter=cover_letter,
+        failure_reason=failure_reason,
     )
     db.add(new_app)
     db.flush()
-
-    final_status = "pending"
-
-    # --- ROUTE A: Email Apply ---
-    if method == "email":
-        if not recipient_email:
-            logger.error("[Apply Service] No recipient email for email route.")
-            final_status = "failed"
-        else:
-            success = send_job_application_email(
-                to_email=recipient_email,
-                subject=f"Application - {job.title}",
-                body_text=cover_letter,
-                resume_path=resume.file_path,
-                resume_name=os.path.basename(resume.file_path)
-            )
-            final_status = "applied" if success else "failed"
-
-    # --- ROUTE B: Portal Apply ---
-    elif method == "portal":
-        if job.portal == "internshala":
-            from engine.apply import PlaywrightApplyEngine
-            engine = PlaywrightApplyEngine(headless=True)
-            final_status = await engine.apply_to_internshala(job.url, cover_letter)
-        elif job.portal == "naukri":
-            from engine.apply import PlaywrightApplyEngine
-            engine = PlaywrightApplyEngine(headless=True)
-            final_status = await engine.apply_to_naukri(job.url, cover_letter)
-        else:
-            # Freshersworld & other scraped portals: they have no stable in-portal
-            # Easy Apply we can auto-submit, so never pretend. Applications on these
-            # go through the email/external route; if a portal button is detected
-            # without a supported auto-submit path, hand off honestly.
-            logger.info(f"[Apply Service] Portal '{job.portal}' has no supported auto-submit; "
-                        f"routing to manual action (never falsely applied).")
-            final_status = "needs_manual_action"
-
-    # --- COMMIT STATE ---
-    new_app.status = final_status
-    # Mark the job as handled for any terminal routing so it is never re-attempted
-    # by the auto-apply step (no duplicate 'Needs Action' cards per cycle).
-    job.is_applied = final_status in ("applied", "needs_manual_action")
+    job.is_applied = final_status == "applied"
     log_status_change(db, new_app.id, "none", final_status, "auto")
-
-    # Daily apply BUDGET is only consumed by a real submission. 'needs_manual_action'
-    # jobs did not actually submit anything, so they must not burn a slot.
     if final_status == "applied":
-        record_apply(db, job.portal, job.id, method)
-
+        record_apply(db, job.portal, job.id, "email")
     db.commit()
-    logger.info(f"[Apply Service] Application completed. Status: {final_status}")
+    logger.info(f"[Apply Service] Email application for '{job.title}' -> {final_status}")
     return new_app

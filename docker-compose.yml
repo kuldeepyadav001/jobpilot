@@ -68,8 +68,10 @@ services:
       - .env
     volumes:
       # Source bind-mount removed in favour of a baked image (production).
-      # Only the resumes directory (user data) is persisted.
+      # Only user data is persisted.
       - ./backend/resumes:/app/resumes
+      # Apply-failure screenshots (debugging aid) — persisted + viewable on the host.
+      - ./backend/screenshots:/app/screenshots
     # Serves the React app + /api on one port (no nginx). Host :80 -> container
     # :8000, so you still open http://localhost exactly as before.
     ports:

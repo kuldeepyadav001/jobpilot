@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # Ollama
     ollama_base_url: str = "http://ollama:11434"
     ollama_model: str = "qwen2.5:1.5b"
+    # Where apply-failure screenshots are saved (viewable in the UI + on the host).
+    # In Docker this is /app/screenshots (mounted as a volume, see docker-compose.yml).
+    screenshot_dir: str = "/app/screenshots"
 
     # Candidate identity — used in cover-letter signatures. Never hardcode personal data.
     candidate_name: str = ""

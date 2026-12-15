@@ -44,6 +44,10 @@ class ApplicationOut(BaseModel):
     notes: Optional[str] = None
     job_url: Optional[str] = None
     job_type: str = "job"  # "job" | "internship"
+    # Why this application is not a clean "applied" (structured reason code).
+    failure_reason: Optional[str] = None
+    # Where to view the failure screenshot (e.g. "/screenshots/2026..._reason.png").
+    screenshot_url: Optional[str] = None
 
     class Config:
         from_attributes = True

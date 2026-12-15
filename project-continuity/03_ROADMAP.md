@@ -1,0 +1,113 @@
+# JobPilot — Roadmap & Tracking
+
+> Single source of truth for what's next. Update the checkboxes as batches land.
+> Principles: **low-RAM-first** (one heavy thing in RAM at a time), **tech only as
+> needed**, **honest applies** (never falsely mark applied), **local/private**.
+
+## Standing rules
+- No push without explicit per-batch approval (local commit first, then ask).
+- Frontend changes = **useful structure / options / pages, only when actually
+  needed** (NOT a visual redesign). Reuse the existing flat design system.
+- **New features** (Phase B) are built **after** all Phase A improvements land.
+
+---
+
+## PHASE A — Updates & Improvements (do first, in order)
+Fix + strengthen what already exists. No new user-facing features yet.
+
+### A1. Automation reliability layer  — the "clicks & checks" fix  [DONE — local]
+Why: applies were slow/flaky — blind `wait_for_timeout` sleeps, the browser was
+launched twice per job (detect then apply), fragile hardcoded selectors, and no
+diagnostics when something failed (no screenshot, no reason).
+- [x] `engine/browser_actions.py` (new): `ApplyResult` + reason codes/labels,
+      `safe_goto` (+`networkidle`), `settle` (wait-for-quiet instead of fixed sleep),
+      `wait_visible`, `jitter`, `looks_like_recaptcha`, `capture_failure` (screenshot).
+- [x] `engine/apply.py`: **one browser per apply** — `run_apply()` does detect +
+      apply on the SAME page (no double launch / re-navigation). Every fixed sleep
+      → condition wait. Structured `reason` + screenshot on every non-"applied"
+      outcome. reCAPTCHA guard. `_confirmed_applied` / `_is_naukri_applied_confirmed`
+      kept unchanged (unit-tested); public methods kept as thin wrappers.
+- [x] `application_service.py`: uses the single-session path; stores
+      `failure_reason` + `screenshot_path` on the Application record.
+- [x] `models/application.py` + migration `c5e7f9a1b3d5`: add `failure_reason`,
+      `screenshot_path`.
+- [x] `core/config.py`: `screenshot_dir` (default `/app/screenshots`).
+- [x] `api/main.py`: serve screenshots at `/screenshots/*` (mounted before the SPA
+      catch-all).
+- [x] `docker-compose.yml`: screenshots volume (persisted + viewable on the host).
+- [x] Frontend (Kanban detail): shows **why** a job is "needs action" (reason label)
+      + a **view-screenshot** link.
+- [x] `.gitignore`: `backend/screenshots/` (never commit screenshots).
+Note: the draft's separate `safe_click`/`safe_fill` retry wrappers were NOT added —
+the click/fill logic stays in apply.py and now uses `settle` + the reason/screenshot
+layer. Revisit retry-wrappers only if a specific portal needs them.
+
+### A2. Semantic search + dedup  (reuse Ollama — no new tech)
+Why: matching is lexical-only (TF-IDF + keywords) → misses paraphrases; the feed
+shows cross-portal reposts 3×.
+- [ ] Pull a small **embedding model** into the existing Ollama container
+      (e.g. `nomic-embed-text` / `all-minilm`); `OllamaClient.embed()`.
+- [ ] Store job + resume embeddings as native Postgres `float8[]` (NO pgvector).
+      Migration + `models` column.
+- [ ] **Hybrid score** = lexical (existing) + semantic (embedding cosine).
+      Precompute resume vectors once (stop re-fitting a vectorizer per pair).
+- [ ] Embed only NEW jobs, batched, on-demand (model loads for the embed step only).
+- [ ] **Near-duplicate detection** (job↔job cosine) → merge reposts.
+- [ ] Frontend (needed option): **semantic search box** in the Feed.
+
+### A3. Run history + persisted run-state
+Why: run state is in-memory → lost on restart; no history of past runs.
+- [ ] `pipeline_runs` table (id, started_at, finished_at, status, stats JSON, error)
+      + migration. Write from the pipeline.
+- [ ] API: list runs; return latest for the status poll.
+- [ ] Frontend (needed page): **Run History** (when it ran, what it saved/applied,
+      status, error).
+- [ ] Bonus: per-run stats feed the Analytics page.
+
+---
+
+## PHASE B — New Features (AFTER all Phase A is done)
+
+### B1. Screener Q&A bank + full form auto-fill + first new platform
+- [ ] `qa_answer` table + Q&A Bank manager page (answer once, reuse forever).
+- [ ] Answer only from resume/profile facts; **never invent**; unknown → flag to user.
+- [ ] Full form auto-fill: text, dropdowns, radios, checkboxes, **file upload**,
+      multi-step (Continue→Submit).
+- [ ] Add the FIRST new platform (Cutshort or Foundit) on top of the A1 layer.
+      (TimesJobs / Shine / Wellfound next. LinkedIn/Indeed/Glassdoor: NO.)
+
+### B2. Tailored resume + ATS check
+- [ ] Per-JD resume generated via the on-demand LLM → render HTML→PDF.
+- [ ] **ATS verification** of the resume PDF text layer (parseable + contact +
+      keyword coverage) before applying.
+- [ ] Frontend: tailored-resume preview.
+
+### B3. Polish / differentiators (as needed)
+- [ ] Semantic email-response classification (replace regex) — if recall suffers.
+- [ ] Cover-letter **approval gate** + a "reviewer" pass (research company, critique).
+- [ ] Interview-prep button (likely questions, on-demand LLM).
+- [ ] Skill-gap analysis + ATS score **breakdown** (why a score, per section).
+- [ ] CSV export.
+- [ ] `playwright-stealth` + human-like jitter — **only if** we see bot-blocking.
+- [ ] Telegram/email push alerts.
+
+---
+
+## Deliberately NOT doing (complexity / doesn't fit a local 8GB personal tool)
+- Celery/Redis task queue (in-process asyncio + persisted run history is enough).
+- pgvector extension (native `float8[]` + Python/numpy cosine is enough at this scale).
+- Parallel multi-Chrome apply (conflicts with low-RAM; sequential + fast waits win).
+- Runs-while-laptop-closed via CI/cron (local Docker is fine for personal use).
+- Cloud LLM / API keys (keep local + private; can revisit as an option later).
+
+---
+
+## Log (batch → commit)
+| Batch | Description | Commit | Status |
+|---|---|---|---|
+| A1 | Automation reliability layer | _pending_ | 🔨 in progress |
+| A2 | Semantic search + dedup | _pending_ | ⬜ |
+| A3 | Run history + persisted run-state | _pending_ | ⬜ |
+| B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
+| B2 | Tailored resume + ATS check | _pending_ | ⬜ |
+| B3 | Polish / differentiators | _pending_ | ⬜ |

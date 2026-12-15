@@ -1,3 +1,4 @@
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -19,6 +20,29 @@ VALID_STATUSES = {
 }
 
 
+def _to_out(a: Application, job: Job, comp) -> ApplicationOut:
+    """Build the API response for an application (single source of truth)."""
+    screenshot_url = None
+    if a.screenshot_path:
+        screenshot_url = f"/screenshots/{Path(a.screenshot_path).name}"
+    return ApplicationOut(
+        id=a.id,
+        job_id=a.job_id,
+        job_title=job.title if job else "Unknown",
+        company_name=comp.name if comp else "Unknown",
+        resume_id=a.resume_id,
+        applied_at=a.applied_at,
+        method=a.method,
+        status=a.status,
+        cover_letter=a.cover_letter,
+        notes=a.notes,
+        job_url=job.url if job else None,
+        job_type=(job.job_type if job else "job"),
+        failure_reason=a.failure_reason,
+        screenshot_url=screenshot_url,
+    )
+
+
 @router.get("", response_model=list[ApplicationOut])
 def list_applications(db: Session = Depends(get_db)):
     apps = db.query(Application).order_by(Application.applied_at.desc()).all()
@@ -26,20 +50,7 @@ def list_applications(db: Session = Depends(get_db)):
     for a in apps:
         job = db.query(Job).filter(Job.id == a.job_id).first()
         comp = db.query(Company).filter(Company.id == job.company_id).first() if job else None
-        result.append(ApplicationOut(
-            id=a.id,
-            job_id=a.job_id,
-            job_title=job.title if job else "Unknown",
-            company_name=comp.name if comp else "Unknown",
-            resume_id=a.resume_id,
-            applied_at=a.applied_at,
-            method=a.method,
-            status=a.status,
-            cover_letter=a.cover_letter,
-            notes=a.notes,
-            job_url=job.url if job else None,
-            job_type=(job.job_type if job else "job"),
-        ))
+        result.append(_to_out(a, job, comp))
     return result
 
 
@@ -58,20 +69,7 @@ def update_notes(app_id: int, req: NotesUpdateRequest, db: Session = Depends(get
 
     job = db.query(Job).filter(Job.id == app.job_id).first()
     comp = db.query(Company).filter(Company.id == job.company_id).first() if job else None
-    return ApplicationOut(
-        id=app.id,
-        job_id=app.job_id,
-        job_title=job.title if job else "Unknown",
-        company_name=comp.name if comp else "Unknown",
-        resume_id=app.resume_id,
-        applied_at=app.applied_at,
-        method=app.method,
-        status=app.status,
-        cover_letter=app.cover_letter,
-        notes=app.notes,
-        job_url=job.url if job else None,
-            job_type=(job.job_type if job else "job"),
-    )
+    return _to_out(app, job, comp)
 
 
 @router.patch("/{app_id}/status", response_model=ApplicationOut)
@@ -92,17 +90,4 @@ def update_status(app_id: int, req: StatusUpdateRequest, db: Session = Depends(g
     job = db.query(Job).filter(Job.id == app.job_id).first()
     comp = db.query(Company).filter(Company.id == job.company_id).first() if job else None
 
-    return ApplicationOut(
-        id=app.id,
-        job_id=app.job_id,
-        job_title=job.title if job else "Unknown",
-        company_name=comp.name if comp else "Unknown",
-        resume_id=app.resume_id,
-        applied_at=app.applied_at,
-        method=app.method,
-        status=app.status,
-        cover_letter=app.cover_letter,
-        notes=app.notes,
-        job_url=job.url if job else None,
-            job_type=(job.job_type if job else "job"),
-    )
+    return _to_out(app, job, comp)

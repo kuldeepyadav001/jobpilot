@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import { fetchApplications, updateAppStatus, updateAppNotes } from '../api/client'
-import { Search, X, Save, ExternalLink, Check, LayoutGrid } from 'lucide-react'
+import { Search, X, Save, ExternalLink, Check, LayoutGrid, Camera } from 'lucide-react'
 
 const ALL_COLUMNS = [
   { id: 'applied', title: 'Applied', color: 'border-brand', accent: 'text-brand' },
@@ -24,6 +24,21 @@ const STATUS_ACCENT = {
 
 // Default visible columns (you can toggle any off in the 'Columns' menu).
 const DEFAULT_VISIBLE = ['applied', 'viewed', 'responded', 'interview', 'offer', 'rejected', 'needs_manual_action', 'failed']
+
+// Why an application is not a clean "applied" (mirrors backend REASON_LABELS).
+const REASON_LABELS = {
+  ok: 'No problem',
+  not_logged_in: 'Not logged in — refresh the cookie',
+  no_apply_button: 'No apply button found on the page',
+  external_redirect: 'Applies on an external site (company / LinkedIn)',
+  no_submit: 'No final submit button found',
+  not_confirmed: 'Submitted but could not confirm success',
+  unsupported_portal: 'This portal has no supported auto-apply',
+  recaptcha: 'A reCAPTCHA challenge blocked it',
+  no_recipient_email: 'No recruiter email found',
+  email_send_failed: 'Failed to send the email',
+  error: 'An error occurred',
+}
 
 function loadVisible() {
   try {
@@ -211,6 +226,24 @@ export default function Kanban() {
                   <strong className="font-bold">Needs your action.</strong> JobPilot couldn't auto-apply to this one
                   (it links out to an external/company site, or that portal's auto-apply isn't built yet).
                   Open the job, apply manually, then click <strong>Mark Applied</strong> to move it out of "Needs Action".
+                </div>
+              )}
+              {(selectedApp.failure_reason || selectedApp.screenshot_url) && (
+                <div className="bg-surface2 border border-line rounded-xl p-3.5 text-xs space-y-2">
+                  {selectedApp.failure_reason && (
+                    <div>
+                      <p className="label uppercase tracking-wide">Why it's not applied</p>
+                      <p className="mt-0.5 font-semibold text-ink">
+                        {REASON_LABELS[selectedApp.failure_reason] || selectedApp.failure_reason}
+                      </p>
+                    </div>
+                  )}
+                  {selectedApp.screenshot_url && (
+                    <a href={selectedApp.screenshot_url} target="_blank" rel="noopener noreferrer"
+                       className="btn-ghost text-xs inline-flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5" /> View failure screenshot
+                    </a>
+                  )}
                 </div>
               )}
               <div className="grid grid-cols-3 gap-4 bg-surface2 p-3.5 border border-line rounded-lg">

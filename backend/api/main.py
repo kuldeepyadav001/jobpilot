@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from loguru import logger
@@ -16,6 +17,7 @@ _STARTED_AT = _t.time()
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "static_dist"
 
 from core.database import get_db
+from core.config import settings
 from models.job import Job
 from models.application import Application
 
@@ -126,6 +128,13 @@ def metrics(db: Session = Depends(get_db)):
         lines += _g(f"jobpilot_applications_status_{{status=\"{status}\"}}", cnt, f"Applications in status '{status}'")
 
     return Response("\n".join(lines), media_type="text/plain")
+
+
+# 6b. Serve apply-failure screenshots (a debugging aid). Mounted BEFORE the SPA
+#     catch-all so /screenshots/* resolves to a real file, not index.html.
+_SCREENSHOT_DIR = Path(settings.screenshot_dir)
+_SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/screenshots", StaticFiles(directory=str(_SCREENSHOT_DIR)), name="screenshots")
 
 
 # 7. SPA static hosting — serve the built React app + its client-side routing from

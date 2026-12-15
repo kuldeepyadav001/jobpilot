@@ -15,3 +15,7 @@ class Application(Base):
     # applied → viewed → responded → interview → offer → rejected
     cover_letter = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
+    # WHY this application is not a clean "applied" (structured reason code from
+    # engine/browser_actions.py) + the failure screenshot path for debugging.
+    failure_reason = Column(String(50), nullable=True)
+    screenshot_path = Column(String(500), nullable=True)
