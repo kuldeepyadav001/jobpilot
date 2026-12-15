@@ -6,6 +6,7 @@ from models.response import Response
 from models.status_history import StatusHistory
 from models.analytics import AnalyticsSnapshot
 from models.apply_log import ApplyLog
+from models.pipeline_run import PipelineRun
 
 __all__ = [
     "Company",
@@ -16,4 +17,5 @@ __all__ = [
     "StatusHistory",
     "AnalyticsSnapshot",
     "ApplyLog",
+    "PipelineRun",
 ]

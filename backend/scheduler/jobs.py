@@ -1,4 +1,5 @@
 import asyncio
+import time
 from datetime import date
 from sqlalchemy.orm import Session
 from loguru import logger
@@ -16,7 +17,10 @@ from models.resume import Resume
 from models.company import Company
 from models.analytics import AnalyticsSnapshot
 from engine.application_service import can_apply_today
-from scheduler.run_state import set_step, heartbeat, finish_run
+from scheduler.run_state import (
+    set_step, heartbeat, finish_run,
+    create_run, touch_run_step, finish_run_row,
+)
 
 def select_apply_targets(db: Session, threshold: int, target_count: int, min_salary: int = 0) -> list[Job]:
     """Returns the top-N non-applied, non-blacklisted, scored jobs for applying.
@@ -55,7 +59,7 @@ def select_apply_targets(db: Session, threshold: int, target_count: int, min_sal
     return jobs[: max(1, target_count)]
 
 
-async def _run_apply_step(db: Session):
+async def _run_apply_step(db: Session) -> dict:
     """Selects qualified, non-applied, non-blacklisted jobs and applies to each
     using the best-matching resume. Respects the daily per-portal rate cap.
 
@@ -95,11 +99,14 @@ async def _run_apply_step(db: Session):
         if best_resume is None:
             logger.warning(f"[Pipeline] No best resume could be selected for '{job.title}'. Skipping.")
             continue
+        heartbeat()
+        set_step(f"Writing cover letter ({len(prepared) + 1}/{len(qualified_jobs)}): {job.title}")
         cover_letter = await generate_cover_letter_for_job(db, job, best_resume)
         prepared.append((job, best_resume, cover_letter, best_score))
     logger.info(f"[Pipeline] Prepared {len(prepared)} cover letter(s) — LLM done, browser not yet loaded.")
 
     # ---- PASS B: apply each cached letter (browser only, no LLM) ----
+    apply_stats = {"attempted": 0, "applied": 0, "needs_manual": 0, "failed": 0}
     for job, best_resume, cover_letter, best_score in prepared:
         # Re-check the daily cap HERE (authoritative, right before applying) in case
         # earlier applications this run already filled this portal's quota.
@@ -112,8 +119,13 @@ async def _run_apply_step(db: Session):
                     f"| Best resume: '{best_resume.name}' (score {best_score:.2f})")
         # Time-box each application so one hung browser/page (bad cookie, infinite
         # reCAPTCHA, slow portal) can never stall the whole pipeline.
+        # Heartbeat + per-job step so the UI's stale-run detector (10 min) and
+        # the session log track progress through a long apply pass.
+        apply_stats["attempted"] += 1
+        heartbeat()
+        set_step(f"Applying {apply_stats['attempted']}/{len(prepared)}: {job.title}")
         try:
-            await asyncio.wait_for(
+            app = await asyncio.wait_for(
                 execute_job_application(
                     db=db,
                     job_id=job.id,
@@ -123,10 +135,22 @@ async def _run_apply_step(db: Session):
                 ),
                 timeout=90,
             )
+            if app is None:
+                apply_stats["failed"] += 1
+            elif app.status == "applied":
+                apply_stats["applied"] += 1
+            elif app.status == "needs_manual_action":
+                apply_stats["needs_manual"] += 1
+            else:
+                apply_stats["failed"] += 1
         except asyncio.TimeoutError:
+            apply_stats["failed"] += 1
             logger.warning(f"[Pipeline] Apply to '{job.title}' exceeded 90s — moved on to next job.")
         except Exception as e:
+            apply_stats["failed"] += 1
             logger.error(f"[Pipeline] Apply to '{job.title}' errored (isolated): {e}")
+
+    return apply_stats
 
 
 async def generate_cover_letter_for_job(db: Session, job: Job, resume: Resume) -> str:
@@ -145,7 +169,7 @@ async def generate_cover_letter_for_job(db: Session, job: Job, resume: Resume) -
         return "Please find attached my resume for your consideration."
 
 
-async def run_daily_automation_pipeline(apply: bool | None = None):
+async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str = "manual"):
     """Runs one full cycle.
 
     Args:
@@ -153,14 +177,35 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
           - True  (manual trigger)  -> also SUBMITS applications (if apply_mode='real').
           - False (scheduled)       -> scrape + score + track only; never applies.
           - None  -> fall back to settings.auto_apply for the scheduled path.
+        trigger: 'manual' (your button) or 'scheduled' (the 6-hourly engine).
+                 Recorded on the durable run row (Run History page).
 
     This is the APPLY GATE: the risky submit step only ever runs when the caller
     explicitly requests it (i.e. your manual button click), never on a timer.
+
+    DURABLE HISTORY (A3): every cycle opens a `pipeline_runs` row up front and
+    finishes it on success/error, so the history survives restarts. A crash
+    mid-run leaves it 'running' — the startup hook marks such rows
+    'interrupted' (a fresh process can never have a live run).
     """
     if apply is None:
         apply = settings.auto_apply
-    logger.info(f"[Pipeline] Starting job automation pipeline cycle (apply={'ON' if apply else 'OFF'})...")
+    logger.info(f"[Pipeline] Starting job automation pipeline cycle (apply={'ON' if apply else 'OFF'}, trigger={trigger})...")
     db = SessionLocal()
+    run = create_run(db, trigger)
+    stats: dict = {}
+    _last_step_commit = 0.0
+
+    def _track_step(step: str) -> None:
+        """Live step (in-memory) + durable (run row), persisted at most every
+        10s so the per-keyword scrape updates don't commit on every card."""
+        nonlocal _last_step_commit
+        set_step(step)
+        now = time.time()
+        if now - _last_step_commit >= 10:
+            touch_run_step(db, run, step)
+            _last_step_commit = now
+
     try:
         # Parse SEARCH_KEYWORDS from Settings
         kw_list = [k.strip() for k in settings.search_keywords.split(",") if k.strip()]
@@ -168,7 +213,7 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
             kw_list = ["python developer"]
 
         # STEP 1: Scrape Jobs for all keywords
-        set_step(f"Scraping {len(kw_list)} keywords on Internshala + Naukri + Freshersworld…")
+        _track_step(f"Scraping {len(kw_list)} keywords on Internshala + Naukri + Freshersworld…")
         logger.info(f"[Pipeline] Step 1/5: Running scrapers for keywords {kw_list} "
                     f"(location={settings.search_location}, max_per_portal={settings.max_per_portal})...")
         # Respect the jobs-only / internships-only choice (Scrape Types) + per-portal keywords.
@@ -183,7 +228,7 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
             scrape_stats = await asyncio.wait_for(
                 run_all_scrapers(
                     db, keywords=kw_list, location=settings.search_location, max_per_portal=settings.max_per_portal,
-                    on_progress=lambda i, k: set_step(f"Scraping {i}/{total_steps}: {k}"),
+                    on_progress=lambda i, k: _track_step(f"Scraping {i}/{total_steps}: {k}"),
                     job_types=job_types,
                     naukri_keywords=naukri_kws,
                 ),
@@ -192,7 +237,9 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
         except asyncio.TimeoutError:
             logger.warning("[Pipeline] Scrape step exceeded 10 min — proceeding with whatever was saved.")
             scrape_stats = {"saved": 0, "enriched": 0, "skipped": 0, "blacklisted": 0}
-        set_step("Scraping done — saving jobs…")
+        stats["scraped_saved"] = scrape_stats.get("saved", 0)
+        stats["scraped_enriched"] = scrape_stats.get("enriched", 0)
+        _track_step("Scraping done — saving jobs…")
         logger.info(f"[Pipeline] Scraped jobs statistics: {scrape_stats}")
 
         # STEP 2: Semantic layer (embeddings + near-dup merge) then Score Jobs.
@@ -200,8 +247,11 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
         # so the embedding model and the browser are never both in RAM at once.
         # prepare_semantic_layer NEVER raises: on any Ollama problem it just
         # returns zeros and scoring falls back to the pure-lexical path.
-        set_step("Embedding new jobs (semantic matching)…")
+        _track_step("Embedding new jobs (semantic matching)…")
         embed_stats = await prepare_semantic_layer(db)
+        stats["embedded_jobs"] = embed_stats["jobs"]
+        stats["embedded_resumes"] = embed_stats["resumes"]
+        stats["duplicates_merged"] = embed_stats["duplicates"]
         if embed_stats["jobs"] or embed_stats["resumes"]:
             logger.info(f"[Pipeline] Semantic layer: +{embed_stats['jobs']} job / +{embed_stats['resumes']} resume "
                         f"vector(s), {embed_stats['duplicates']} repost(s) merged.")
@@ -209,32 +259,35 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
         # stored scores are on the old lexical scale. Rescore them onto the
         # hybrid scale so the whole board is comparable.
         if embed_stats["rescore_needed"]:
-            set_step("Rescoring existing jobs (semantic layer enabled)…")
-            rescored = rescore_scored_jobs(db)
-            logger.info(f"[Pipeline] Rescored {rescored} existing jobs onto the hybrid scale.")
+            _track_step("Rescoring existing jobs (semantic layer enabled)…")
+            stats["rescored"] = rescore_scored_jobs(db)
+            logger.info(f"[Pipeline] Rescored {stats['rescored']} existing jobs onto the hybrid scale.")
 
-        set_step("Scoring jobs against your resumes…")
+        _track_step("Scoring jobs against your resumes…")
         logger.info("[Pipeline] Step 2/5: Scoring new listings...")
         scored_count = score_unmatched_jobs(db)
-        set_step(f"Scored {scored_count} jobs.")
+        stats["scored"] = scored_count
+        _track_step(f"Scored {scored_count} jobs.")
         logger.info(f"[Pipeline] Scored {scored_count} new listings.")
 
         # STEP 3: Auto-Apply Engine (with Smart Routing + Rate Limiting)
         # APPLY GATE: skipped entirely on scheduled runs unless the user enabled AUTO_APPLY.
         if not apply:
+            stats["apply_skipped"] = True
             logger.info("[Pipeline] Step 3/5: APPLY GATE — automatic run does not apply. Skipping apply step.")
         else:
-            set_step("Applying to matched jobs…")
-            await _run_apply_step(db)
+            _track_step("Applying to matched jobs…")
+            stats.update(await _run_apply_step(db))
         # STEP 4: Scan Recruiter Response Emails
-        set_step("Syncing recruiter email responses…")
+        _track_step("Syncing recruiter email responses…")
         logger.info("[Pipeline] Step 4/5: Scanning recruiter response emails via IMAP...")
         email_count = scan_inbox(db, max_emails=10)
-        set_step(f"Scanned {email_count} emails.")
+        stats["emails"] = email_count
+        _track_step(f"Scanned {email_count} emails.")
         logger.info(f"[Pipeline] Scanned {email_count} emails.")
 
         # STEP 5: Record Daily Snapshot
-        set_step("Saving daily analytics snapshot…")
+        _track_step("Saving daily analytics snapshot…")
         logger.info("[Pipeline] Step 5/5: Generating daily progress analytics snapshot...")
         today = date.today()
         from models.application import Application
@@ -254,10 +307,15 @@ async def run_daily_automation_pipeline(apply: bool | None = None):
         logger.info("[Pipeline] Snapshot successfully updated.")
         heartbeat()
 
+        # Finish the durable run row (success) — then the in-memory state.
+        touch_run_step(db, run, "Done.")
+        finish_run_row(db, run, "success", stats)
+
     except Exception as e:
         logger.exception(f"[Pipeline] Fatal error during automation cycle: {e}")
         db.rollback()
         finish_run("error", f"Pipeline failed: {type(e).__name__}: {e}")
+        finish_run_row(db, run, "error", stats, error=f"{type(e).__name__}: {e}")
     finally:
         db.close()
         logger.info("[Pipeline] Pipeline cycle completed.")

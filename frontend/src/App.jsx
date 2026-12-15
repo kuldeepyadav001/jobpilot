@@ -3,13 +3,14 @@ import { BrowserRouter, Routes, Route, NavLink, Link, useLocation } from 'react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   LayoutDashboard, Briefcase, Kanban as KanbanIcon, FileText, Mail, BarChart2,
-  Settings as SettingsIcon, Search, Bell, User, HeartPulse, Compass, Sun, Moon,
+  Settings as SettingsIcon, Search, Bell, User, HeartPulse, Compass, Sun, Moon, History,
 } from 'lucide-react'
 
 import Landing from './pages/Landing'
 import Dashboard from './pages/Dashboard'
 import Feed from './pages/Feed'
 import Kanban from './pages/Kanban'
+import Runs from './pages/Runs'
 import Resumes from './pages/Resumes'
 import Responses from './pages/Responses'
 import Analytics from './pages/Analytics'
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/feed', icon: Briefcase, label: 'Job Feed' },
   { to: '/kanban', icon: KanbanIcon, label: 'Pipeline' },
+  { to: '/runs', icon: History, label: 'Run History' },
   { to: '/resumes', icon: FileText, label: 'Resumes' },
   { to: '/responses', icon: Mail, label: 'Responses' },
   { to: '/analytics', icon: BarChart2, label: 'Analytics' },
@@ -174,6 +176,7 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/feed" element={<Feed />} />
                 <Route path="/kanban" element={<Kanban />} />
+                <Route path="/runs" element={<Runs />} />
                 <Route path="/resumes" element={<Resumes />} />
                 <Route path="/responses" element={<Responses />} />
                 <Route path="/analytics" element={<Analytics />} />

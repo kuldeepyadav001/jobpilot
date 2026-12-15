@@ -34,10 +34,14 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
 
     conn = sqlite3.connect(db_path)
     try:
-        # All 8 core tables present
+        # All core tables present (A3 added pipeline_runs)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"jobs", "applications", "resumes", "responses", "companies",
-                "status_history", "analytics_snapshot", "apply_log"}.issubset(tables)
+                "status_history", "analytics_snapshot", "apply_log", "pipeline_runs"}.issubset(tables)
+
+        # A3: durable run-history columns
+        run_cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_runs)")}
+        assert {"trigger", "status", "started_at", "finished_at", "last_step", "stats", "error"}.issubset(run_cols)
 
         # The new message_id dedupe column must exist on responses
         resp_cols = {r[1] for r in conn.execute("PRAGMA table_info(responses)")}
@@ -59,6 +63,6 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
 
         # Alembic version recorded at head
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        assert version == "d6f8a0b2c4e1"
+        assert version == "e7a9c1d3f5b2"
     finally:
         conn.close()

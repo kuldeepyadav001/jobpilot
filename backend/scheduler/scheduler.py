@@ -26,7 +26,7 @@ def run_pipeline_sync_wrapper():
     applying is triggered manually by the user (the APPLY GATE).
     """
     logger.info("[Scheduler] Executing scheduled pipeline task...")
-    asyncio.run(run_daily_automation_pipeline(apply=settings.auto_apply))
+    asyncio.run(run_daily_automation_pipeline(apply=settings.auto_apply, trigger="scheduled"))
 
 
 def run_weekly_cleanup_wrapper():

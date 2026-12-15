@@ -16,7 +16,7 @@ _STARTED_AT = _t.time()
 # after running `npm run build` inside frontend/.
 _STATIC_DIR = Path(__file__).resolve().parents[1] / "static_dist"
 
-from core.database import get_db
+from core.database import get_db, SessionLocal
 from core.config import settings
 from models.job import Job
 from models.application import Application
@@ -75,6 +75,17 @@ app.include_router(scrapers.router, prefix="/api")
 def on_startup():
     logger.info("JobPilot API starting up...")
     start_scheduler()
+    # A3: a 'running' pipeline row can only be a leftover from a process that
+    # died mid-run (a fresh process has no live run; the scheduler's first fire
+    # is a full interval away). Mark it interrupted so history stays honest.
+    db = SessionLocal()
+    try:
+        from scheduler.run_state import mark_stale_runs_interrupted
+        mark_stale_runs_interrupted(db)
+    except Exception as e:
+        logger.warning(f"Could not check stale pipeline runs at startup: {e}")
+    finally:
+        db.close()
 
 
 @app.on_event("shutdown")

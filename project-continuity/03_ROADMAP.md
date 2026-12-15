@@ -73,14 +73,27 @@ Note: SQLite stores JSON None as the string 'null' (SQLAlchemy behavior) so
 `embedding IS NULL` matches nothing there — the SQLite path (tests only) scans in
 Python; Postgres (prod) uses the real NULL fast path.
 
-### A3. Run history + persisted run-state
-Why: run state is in-memory → lost on restart; no history of past runs.
-- [ ] `pipeline_runs` table (id, started_at, finished_at, status, stats JSON, error)
-      + migration. Write from the pipeline.
-- [ ] API: list runs; return latest for the status poll.
-- [ ] Frontend (needed page): **Run History** (when it ran, what it saved/applied,
-      status, error).
-- [ ] Bonus: per-run stats feed the Analytics page.
+### A3. Run history + persisted run-state  [DONE — local]
+Why: run state was in-memory → lost on restart; no history of past runs.
+- [x] `pipeline_runs` table (id, trigger, status, started_at, finished_at,
+      last_step, stats JSON, error) + migration `e7a9c1d3f5b2` (head).
+- [x] Written by the pipeline itself: row opened at cycle start, finished on
+      success/error; step label persisted (throttled ~10s); stats accumulated
+      (scraped saved/enriched, embedded, duplicates merged, rescored, scored,
+      applied/needs_manual/failed, emails, apply-skipped gate).
+- [x] Crash safety: startup hook marks any leftover 'running' row 'interrupted'
+      (a fresh process can never have a live run).
+- [x] API: `GET /pipeline/runs` (paginated, status filter, newest first);
+      `/pipeline/status` falls back to the last persisted run on a fresh process
+      (restart no longer blanks the last-run info).
+- [x] Frontend (needed page): **Run History** — when, duration, trigger
+      (manual/scheduled), status (running pulses + auto-refresh 5s, success,
+      error, interrupted), what it did (stat chips), last step, error; status
+      filter + pagination; empty state links to Settings.
+- [x] Bonus (light): per-run stats surface in Run History (the Analytics page
+      keeps its snapshot-based charts — no wiring needed; revisit if asked).
+- [x] Also: per-job heartbeat + step through BOTH apply passes (letters +
+      submit) so the 10-min stale detector can't false-alarm on a long apply.
 
 ---
 
@@ -124,8 +137,8 @@ Why: run state is in-memory → lost on restart; no history of past runs.
 | Batch | Description | Commit | Status |
 |---|---|---|---|
 | A1 | Automation reliability layer | `822810c` | ✅ pushed (`49a67c8`) |
-| A2 | Semantic search + dedup | _pending_ | 🔨 built locally (tests green) |
-| A3 | Run history + persisted run-state | _pending_ | ⬜ |
+| A2 | Semantic search + dedup | `226a5c8` | ✅ pushed |
+| A3 | Run history + persisted run-state | _pending_ | 🔨 built locally (tests green) |
 | B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
 | B2 | Tailored resume + ATS check | _pending_ | ⬜ |
 | B3 | Polish / differentiators | _pending_ | ⬜ |

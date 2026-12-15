@@ -26,6 +26,28 @@ class JobOut(BaseModel):
         from_attributes = True
 
 
+class RunOut(BaseModel):
+    """One pipeline run (A3 Run History)."""
+    id: int
+    trigger: str  # manual | scheduled
+    status: str   # running | success | error | interrupted
+    started_at: Optional[datetime]
+    finished_at: Optional[datetime]
+    last_step: Optional[str]
+    stats: Optional[dict]
+    error: Optional[str]
+
+    class Config:
+        from_attributes = True
+
+
+class RunListResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    runs: List[RunOut]
+
+
 class JobListResponse(BaseModel):
     total: int
     page: int

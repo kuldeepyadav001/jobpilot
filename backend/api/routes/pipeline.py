@@ -1,11 +1,17 @@
 import asyncio
 import threading
 import time
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from api.schemas import PipelineResponse
+from sqlalchemy.orm import Session
+from api.schemas import PipelineResponse, RunListResponse, RunOut
+from core.database import get_db
+from models.pipeline_run import PipelineRun
 from scheduler.jobs import run_daily_automation_pipeline
-from scheduler.run_state import reset_run, finish_run, get_run_state
+from scheduler.run_state import (
+    reset_run, finish_run, get_run_state,
+    latest_run,
+)
 
 router = APIRouter(prefix="/pipeline", tags=["Pipeline"])
 
@@ -61,8 +67,25 @@ def status_payload() -> dict:
 
 
 @router.get("/status", response_model=RunStatus)
-def pipeline_status():
+def pipeline_status(db: Session = Depends(get_db)):
+    """Live run-state. When this process has no run knowledge (fresh start),
+    fall back to the LAST persisted run (A3) so a restart no longer blanks the
+    'last run' info — and its completed_at still lets the Settings page log a
+    terminal line exactly once."""
     st = status_payload()
+    if not st["running"] and not st.get("started_at"):
+        last = latest_run(db)
+        if last is not None and last.status in ("success", "error", "interrupted"):
+            when = last.finished_at.strftime("%Y-%m-%d %H:%M") if last.finished_at else "?"
+            msg = f"Last run {last.status} ({when})"
+            if last.error:
+                msg += f" — {last.error[:200]}"
+            st = {
+                **st,
+                "status": last.status,
+                "message": msg,
+                "completed_at": last.finished_at.timestamp() if last.finished_at else None,
+            }
     return RunStatus(
         running=st["running"],
         status=st["status"],
@@ -70,4 +93,32 @@ def pipeline_status():
         step=st.get("step"),
         last_activity_at=st.get("last_activity_at"),
         completed_at=st.get("completed_at"),
+    )
+
+
+@router.get("/runs", response_model=RunListResponse)
+def list_runs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(15, ge=1, le=100),
+    status: str = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Pipeline Run History (A3): durable record of every run, newest first.
+    Survives restarts; 'running' rows from a crashed process are marked
+    'interrupted' at startup."""
+    query = db.query(PipelineRun)
+    if status:
+        query = query.filter(PipelineRun.status == status)
+    total = query.count()
+    runs = (
+        query.order_by(PipelineRun.started_at.desc(), PipelineRun.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return RunListResponse(
+        total=total,
+        page=page,
+        page_size=page_size,
+        runs=[RunOut.model_validate(r) for r in runs],
     )
