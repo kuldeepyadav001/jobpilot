@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
-import { fetchApplications, updateAppStatus, updateAppNotes } from '../api/client'
+import { fetchApplications, updateAppStatus, updateAppNotes, fetchPipelineStatus } from '../api/client'
+import LiveRunPanel from '../components/LiveRunPanel'
 import { Search, X, Save, ExternalLink, Check, LayoutGrid, Camera } from 'lucide-react'
 
 const ALL_COLUMNS = [
@@ -62,7 +63,16 @@ export default function Kanban() {
 
   const tidyVisible = useMemo(() => ALL_COLUMNS.filter(c => visible.includes(c.id)), [visible])
 
-  const { data: applications = [], isLoading } = useQuery({ queryKey: ['applications'], queryFn: fetchApplications })
+  // A4 live tracking: while a run is active, refresh the board every 5s so new
+  // "Applied" / "Needs Action" cards (with their reason + screenshot) appear as
+  // the run creates them.
+  const { data: live } = useQuery({ queryKey: ['kanban-live-run'], queryFn: fetchPipelineStatus, refetchInterval: 5000, retry: false })
+
+  const { data: applications = [], isLoading } = useQuery({
+    queryKey: ['applications'],
+    queryFn: fetchApplications,
+    refetchInterval: live?.running ? 5000 : false,
+  })
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => updateAppStatus(id, status),
@@ -138,6 +148,8 @@ export default function Kanban() {
           </div>
         </div>
       </div>
+
+      <LiveRunPanel />
 
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="flex gap-3 flex-1 overflow-x-auto pb-2">

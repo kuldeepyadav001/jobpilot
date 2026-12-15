@@ -3,14 +3,17 @@ import threading
 import time
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from api.schemas import PipelineResponse, RunListResponse, RunOut
+from core.config import settings
 from core.database import get_db
+from models.apply_log import ApplyLog
 from models.pipeline_run import PipelineRun
 from scheduler.jobs import run_daily_automation_pipeline
 from scheduler.run_state import (
-    reset_run, finish_run, get_run_state,
-    latest_run,
+    reset_run, finish_run, get_run_state, latest_run,
+    get_events, request_stop, log_event,
 )
 
 router = APIRouter(prefix="/pipeline", tags=["Pipeline"])
@@ -30,6 +33,13 @@ class RunStatus(BaseModel):
     # Stable identity of the last FINISHED run (epoch secs). Lets the UI log a
     # terminal line exactly once per run instead of once per poll.
     completed_at: float | None = None
+    # A4 live panel: when the current run started, its event feed (oldest first),
+    # whether a stop was requested, and today's per-portal apply counts vs cap.
+    started_at: float | None = None
+    events: list = []
+    stop_requested: bool = False
+    apply_today: dict = {}
+    apply_cap: int = 0
 
 
 async def _background_run():
@@ -75,7 +85,7 @@ def pipeline_status(db: Session = Depends(get_db)):
     st = status_payload()
     if not st["running"] and not st.get("started_at"):
         last = latest_run(db)
-        if last is not None and last.status in ("success", "error", "interrupted"):
+        if last is not None and last.status in ("success", "error", "interrupted", "stopped"):
             when = last.finished_at.strftime("%Y-%m-%d %H:%M") if last.finished_at else "?"
             msg = f"Last run {last.status} ({when})"
             if last.error:
@@ -86,6 +96,21 @@ def pipeline_status(db: Session = Depends(get_db)):
                 "message": msg,
                 "completed_at": last.finished_at.timestamp() if last.finished_at else None,
             }
+
+    # A4: today's per-portal apply counts (for the Run Panel's cap display).
+    apply_today = {}
+    try:
+        from datetime import date
+        rows = (
+            db.query(ApplyLog.portal, func.count(ApplyLog.id))
+            .filter(ApplyLog.applied_date == date.today())
+            .group_by(ApplyLog.portal)
+            .all()
+        )
+        apply_today = {portal: cnt for portal, cnt in rows}
+    except Exception:
+        apply_today = {}
+
     return RunStatus(
         running=st["running"],
         status=st["status"],
@@ -93,7 +118,24 @@ def pipeline_status(db: Session = Depends(get_db)):
         step=st.get("step"),
         last_activity_at=st.get("last_activity_at"),
         completed_at=st.get("completed_at"),
+        started_at=st.get("started_at"),
+        events=get_events(limit=100),
+        stop_requested=st.get("stop_requested", False),
+        apply_today=apply_today,
+        apply_cap=settings.daily_apply_cap,
     )
+
+
+@router.post("/stop")
+def stop_pipeline():
+    """A4: ask the current run to stop at the next safe point (between
+    keyword/job steps — never mid-browser). The run finishes as 'stopped'."""
+    st = get_run_state()
+    if not st["running"]:
+        return {"status": "no_run", "message": "No pipeline run is in progress."}
+    request_stop()
+    log_event("Stop requested — finishing current step, then halting.", "warn")
+    return {"status": "stop_requested", "message": "Stop requested. The run will halt at the next safe point."}
 
 
 @router.get("/runs", response_model=RunListResponse)

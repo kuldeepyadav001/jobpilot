@@ -8,8 +8,9 @@ and the Run History page has something to show.
 """
 import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -25,7 +26,40 @@ _state = {
     "started_at": None,
     "last_activity_at": None,
     "completed_at": None,
+    "stop_requested": False,    # A4: cooperative cancel — checked between jobs
 }
+
+# A4 live activity feed: a bounded in-memory log of what the run is doing,
+# per job (letters, apply outcomes with reason, scrape progress). Shown live in
+# the Run Panel. Bounded so a long run can never grow memory.
+_MAX_EVENTS = 300
+_events: deque = deque(maxlen=_MAX_EVENTS)
+_events_lock = threading.Lock()
+
+
+def log_event(message: str, kind: str = "info") -> None:
+    """Appends one line to the live feed. kind: info | success | warn | error."""
+    with _events_lock:
+        _events.append({"at": time.time(), "msg": message, "kind": kind})
+
+
+def get_events(limit: int = 100) -> List[dict]:
+    """Newest `limit` events, oldest first (the UI reverses for display)."""
+    with _events_lock:
+        items = list(_events)
+        return items[-max(1, limit):]
+
+
+def request_stop() -> None:
+    """User asked for the current run to stop at the next safe point."""
+    with _run_lock:
+        _state["stop_requested"] = True
+
+
+def should_stop() -> bool:
+    """True only while a run is active AND a stop was requested."""
+    with _run_lock:
+        return _state["running"] and _state["stop_requested"]
 
 
 def reset_run(start: bool) -> None:
@@ -37,6 +71,12 @@ def reset_run(start: bool) -> None:
         _state["started_at"] = time.time() if start else None
         _state["last_activity_at"] = time.time() if start else None
         _state["completed_at"] = None
+        _state["stop_requested"] = False
+    if start:
+        # Fresh feed for the new run (also clears any stale stop request).
+        with _events_lock:
+            _events.clear()
+        log_event("Pipeline run started.", "info")
 
 
 def set_step(step: str) -> None:
@@ -44,6 +84,7 @@ def set_step(step: str) -> None:
         _state["step"] = step
         _state["last_activity_at"] = time.time()
         _state["message"] = step
+    log_event(step, "info")
 
 
 def heartbeat() -> None:

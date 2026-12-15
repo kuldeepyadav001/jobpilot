@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { triggerPipeline, fetchPipelineStatus, fetchAppSettings, runScraperDiagnostics, fetchScraperDiagnosticsStatus, runJobCleanup } from '../api/client'
 import { fetchCookieHealth, checkSession } from '../api/client'
+import LiveRunPanel from '../components/LiveRunPanel'
 import { Play, Loader2, KeyRound, Cpu, Database, Mail, Timer, Radar, ExternalLink, Trash2 } from 'lucide-react'
 
 export default function Settings() {
@@ -85,6 +86,9 @@ export default function Settings() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <h2 className="text-2xl font-bold text-ink">System Configuration</h2>
+
+      {/* A4: live run panel (visible only while a run is active) */}
+      <LiveRunPanel />
 
       {/* Pipeline trigger */}
       <div className="card p-6 space-y-4">

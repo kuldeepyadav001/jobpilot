@@ -18,8 +18,9 @@ from models.company import Company
 from models.analytics import AnalyticsSnapshot
 from engine.application_service import can_apply_today
 from scheduler.run_state import (
-    set_step, heartbeat, finish_run,
+    set_step, heartbeat, finish_run, reset_run,
     create_run, touch_run_step, finish_run_row,
+    log_event, should_stop,
 )
 
 def select_apply_targets(db: Session, threshold: int, target_count: int, min_salary: int = 0) -> list[Job]:
@@ -82,8 +83,19 @@ async def _run_apply_step(db: Session) -> dict:
                 f"min_salary={settings.min_salary}).")
 
     # ---- PASS A: pick best resume + generate cover letters (LLM only, no browser) ----
+    # DRY-RUN: no LLM letters. A dry run exists to preview the FLOW (navigate,
+    # stop before submit, screenshot) — spending minutes loading the LLM to write
+    # letters that will never be sent just heats the machine for nothing.
+    dry_run = settings.apply_mode == "dry_run"
+    dry_letter = "Dry run — cover letter skipped. Set APPLY_MODE=real to generate and send real letters."
+    if dry_run:
+        log_event("Dry run: skipping cover-letter generation (no LLM load).", "info")
+
     prepared = []  # list of (job, best_resume, cover_letter, best_score)
     for job in qualified_jobs:
+        if should_stop():
+            log_event(f"Stopped by user after {len(prepared)} cover letter(s).", "warn")
+            break
         if not can_apply_today(db, job.portal):
             logger.info(f"[Pipeline] Daily cap already reached for {job.portal} — skipping letter "
                         f"for '{job.title}'.")
@@ -99,15 +111,22 @@ async def _run_apply_step(db: Session) -> dict:
         if best_resume is None:
             logger.warning(f"[Pipeline] No best resume could be selected for '{job.title}'. Skipping.")
             continue
-        heartbeat()
-        set_step(f"Writing cover letter ({len(prepared) + 1}/{len(qualified_jobs)}): {job.title}")
-        cover_letter = await generate_cover_letter_for_job(db, job, best_resume)
+        if dry_run:
+            cover_letter = dry_letter
+        else:
+            heartbeat()
+            set_step(f"Writing cover letter ({len(prepared) + 1}/{len(qualified_jobs)}): {job.title}")
+            cover_letter = await generate_cover_letter_for_job(db, job, best_resume)
+        log_event(f"Cover letter ready ({len(prepared) + 1}/{len(qualified_jobs)}): {job.title}", "info")
         prepared.append((job, best_resume, cover_letter, best_score))
     logger.info(f"[Pipeline] Prepared {len(prepared)} cover letter(s) — LLM done, browser not yet loaded.")
 
     # ---- PASS B: apply each cached letter (browser only, no LLM) ----
     apply_stats = {"attempted": 0, "applied": 0, "needs_manual": 0, "failed": 0}
     for job, best_resume, cover_letter, best_score in prepared:
+        if should_stop():
+            log_event(f"Stopped by user after {apply_stats['attempted']} application(s).", "warn")
+            break
         # Re-check the daily cap HERE (authoritative, right before applying) in case
         # earlier applications this run already filled this portal's quota.
         if not can_apply_today(db, job.portal):
@@ -137,17 +156,23 @@ async def _run_apply_step(db: Session) -> dict:
             )
             if app is None:
                 apply_stats["failed"] += 1
+                log_event(f"{job.title}: no result (already applied or skipped)", "error")
             elif app.status == "applied":
                 apply_stats["applied"] += 1
+                log_event(f"Applied: {job.title} ({app.method})", "success")
             elif app.status == "needs_manual_action":
                 apply_stats["needs_manual"] += 1
+                log_event(f"{job.title}: needs manual action — {app.failure_reason or 'see screenshot'}", "warn")
             else:
                 apply_stats["failed"] += 1
+                log_event(f"{job.title}: unexpected status '{app.status}'", "error")
         except asyncio.TimeoutError:
             apply_stats["failed"] += 1
+            log_event(f"{job.title}: timed out (90s)", "error")
             logger.warning(f"[Pipeline] Apply to '{job.title}' exceeded 90s — moved on to next job.")
         except Exception as e:
             apply_stats["failed"] += 1
+            log_event(f"{job.title}: apply errored ({type(e).__name__})", "error")
             logger.error(f"[Pipeline] Apply to '{job.title}' errored (isolated): {e}")
 
     return apply_stats
@@ -191,10 +216,26 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
     if apply is None:
         apply = settings.auto_apply
     logger.info(f"[Pipeline] Starting job automation pipeline cycle (apply={'ON' if apply else 'OFF'}, trigger={trigger})...")
+    # A4: unified live tracking for BOTH manual and scheduled runs (fresh event
+    # feed, cleared stop request). The manual route's own reset_run is harmless.
+    reset_run(start=True)
     db = SessionLocal()
     run = create_run(db, trigger)
     stats: dict = {}
     _last_step_commit = 0.0
+
+    def _check_stopped() -> bool:
+        """Called between phases. If the user hit Stop, close out the run row as
+        'stopped' with the stats collected so far and end the cycle gracefully
+        (the finally-block still closes the DB session)."""
+        if not should_stop():
+            return False
+        stats["stopped"] = True
+        log_event("Run stopped by user — finishing up.", "warn")
+        touch_run_step(db, run, "Stopped by user.")
+        finish_run_row(db, run, "stopped", stats)
+        finish_run("stopped", "Stopped by user.")
+        return True
 
     def _track_step(step: str) -> None:
         """Live step (in-memory) + durable (run row), persisted at most every
@@ -231,6 +272,7 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
                     on_progress=lambda i, k: _track_step(f"Scraping {i}/{total_steps}: {k}"),
                     job_types=job_types,
                     naukri_keywords=naukri_kws,
+                    should_stop=should_stop,
                 ),
                 timeout=600,
             )
@@ -239,8 +281,11 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
             scrape_stats = {"saved": 0, "enriched": 0, "skipped": 0, "blacklisted": 0}
         stats["scraped_saved"] = scrape_stats.get("saved", 0)
         stats["scraped_enriched"] = scrape_stats.get("enriched", 0)
+        log_event(f"Scrape done: +{scrape_stats.get('saved', 0)} new job(s).", "success")
         _track_step("Scraping done — saving jobs…")
         logger.info(f"[Pipeline] Scraped jobs statistics: {scrape_stats}")
+        if _check_stopped():
+            return
 
         # STEP 2: Semantic layer (embeddings + near-dup merge) then Score Jobs.
         # Runs here — AFTER the scrapers' browser is closed and BEFORE any LLM —
@@ -269,6 +314,8 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
         stats["scored"] = scored_count
         _track_step(f"Scored {scored_count} jobs.")
         logger.info(f"[Pipeline] Scored {scored_count} new listings.")
+        if _check_stopped():
+            return
 
         # STEP 3: Auto-Apply Engine (with Smart Routing + Rate Limiting)
         # APPLY GATE: skipped entirely on scheduled runs unless the user enabled AUTO_APPLY.
@@ -278,6 +325,14 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
         else:
             _track_step("Applying to matched jobs…")
             stats.update(await _run_apply_step(db))
+            _ap = stats.get("applied", 0)
+            _nm = stats.get("needs_manual", 0)
+            _fl = stats.get("failed", 0)
+            log_event(f"Apply pass done: {_ap} applied, {_nm} need action, {_fl} failed.",
+                      "success" if _fl == 0 else "warn")
+        if _check_stopped():
+            return
+
         # STEP 4: Scan Recruiter Response Emails
         _track_step("Syncing recruiter email responses…")
         logger.info("[Pipeline] Step 4/5: Scanning recruiter response emails via IMAP...")
@@ -285,6 +340,8 @@ async def run_daily_automation_pipeline(apply: bool | None = None, trigger: str 
         stats["emails"] = email_count
         _track_step(f"Scanned {email_count} emails.")
         logger.info(f"[Pipeline] Scanned {email_count} emails.")
+        if _check_stopped():
+            return
 
         # STEP 5: Record Daily Snapshot
         _track_step("Saving daily analytics snapshot…")

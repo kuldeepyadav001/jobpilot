@@ -1,5 +1,5 @@
 import re
-from typing import List, Optional
+from typing import Callable, List, Optional
 from sqlalchemy.orm import Session
 from loguru import logger
 from models.company import Company
@@ -106,7 +106,8 @@ def _known_urls(db: Session, limit: int = 10000) -> set:
 
 async def run_all_scrapers(db: Session, keywords: List[str], location: str = "remote", max_per_portal: int = 10,
                            on_progress=None, job_types: Optional[List[str]] = None,
-                           naukri_keywords: Optional[List[str]] = None) -> dict:
+                           naukri_keywords: Optional[List[str]] = None,
+                           should_stop: Optional[Callable[[], bool]] = None) -> dict:
     """Runs scrapers over multiple keywords sequentially and returns aggregated stats.
 
     Each keyword runs in its own try/except so one failing keyword (or a single
@@ -157,6 +158,10 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
         # --- Internshala (uses the broad keywords for each selected section) ---
         for jt in job_types:
             for kw in internshala_kws:
+                # A4 stop: checked BETWEEN keyword scrapes (never mid-page).
+                if should_stop and should_stop():
+                    logger.info("[Scraper] Stop requested — ending scrape loop (partial results kept).")
+                    return total_stats
                 counter += 1
                 if on_progress:
                     try:
@@ -186,6 +191,9 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
         # Skipped when the user chose internships-only (Naukri has no internships).
         if not skip_naukri:
             for kw in naukri_kws:
+                if should_stop and should_stop():
+                    logger.info("[Scraper] Stop requested — ending scrape loop (partial results kept).")
+                    return total_stats
                 counter += 1
                 if on_progress:
                     try:
@@ -214,6 +222,9 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
         # --- Freshersworld (supports jobs AND internships; uses broad keywords) ---
         for jt in job_types:
             for kw in internshala_kws:
+                if should_stop and should_stop():
+                    logger.info("[Scraper] Stop requested — ending scrape loop (partial results kept).")
+                    return total_stats
                 counter += 1
                 if on_progress:
                     try:

@@ -26,6 +26,7 @@ export const triggerEmailScan = () => api.post('/responses/scan').then(r => r.da
 // Pipeline now runs in the background; POST returns immediately, GET polls status.
 export const triggerPipeline = () => api.post('/pipeline/run').then(r => r.data)
 export const fetchPipelineStatus = () => api.get('/pipeline/status').then(r => r.data)
+export const stopPipeline = () => api.post('/pipeline/stop').then(r => r.data)
 export const fetchPipelineRuns = (params) => api.get('/pipeline/runs', { params }).then(r => r.data)
 
 export default api

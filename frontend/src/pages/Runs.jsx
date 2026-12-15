@@ -10,6 +10,7 @@ const STATUS_STYLES = {
   success: { dot: 'bg-success', text: 'text-success', label: 'Success' },
   error: { dot: 'bg-danger', text: 'text-danger', label: 'Error' },
   interrupted: { dot: 'bg-warn', text: 'text-warn', label: 'Interrupted' },
+  stopped: { dot: 'bg-info', text: 'text-info', label: 'Stopped' },
 }
 
 function duration(started, finished) {
@@ -77,6 +78,7 @@ export default function Runs() {
           <option value="success">Success</option>
           <option value="error">Error</option>
           <option value="interrupted">Interrupted</option>
+          <option value="stopped">Stopped</option>
         </select>
       </div>
 

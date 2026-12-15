@@ -73,6 +73,33 @@ Note: SQLite stores JSON None as the string 'null' (SQLAlchemy behavior) so
 `embedding IS NULL` matches nothing there — the SQLite path (tests only) scans in
 Python; Postgres (prod) uses the real NULL fast path.
 
+### A4. Live progress + Stop  (the "command center" pass)  [DONE — local]
+Why (user): the UI didn't tell WHAT it was doing per job (letters "only show
+how many"), submissions weren't visible live, there was NO way to stop a run
+once started, and the Pipeline page was "just columns".
+- [x] **Stop button (cooperative cancel)**: `POST /pipeline/stop` sets a flag;
+      the pipeline checks it between keyword scrapes (scraper loop), between
+      phases, and between cover letters / applications — never mid-browser.
+      Run ends in history as **Stopped** with stats so far.
+- [x] **Live activity feed**: bounded in-memory event log (300 lines) written by
+      the pipeline — scrape progress, "Cover letter (2/5): Job ✓",
+      "Applied: Job (portal) ✓", "Job: needs action — recaptcha ⚠", "Apply pass
+      done: N applied…" — exposed on `/pipeline/status` (last 100).
+- [x] **LiveRunPanel** component (new): shown on the **Pipeline** page +
+      **Settings** while a run is active — phase stepper (Scrape→Embed→Score→
+      Letters→Apply→Emails), current step, elapsed time, live event feed
+      (color-coded by kind), today's per-portal apply counts vs cap, and a
+      two-click-confirm **Stop** button. Polls every 3s.
+- [x] **Live Kanban**: board auto-refreshes every 5s while a run is active —
+      new Applied/Needs-Action cards appear as the run creates them (with
+      reason + screenshot from A1).
+- [x] **Dry-run fix**: in `dry_run` mode the pipeline no longer loads the LLM
+      to write cover letters that will never be sent (placeholder letter,
+      straight to the portal step → stop before submit → screenshot). Dry runs
+      are faster and never heat the machine with the LLM.
+- [x] Runs page: "Stopped" status (style + filter). Status route also reports
+      stopped runs in the fresh-process fallback.
+
 ### A3. Run history + persisted run-state  [DONE — local]
 Why: run state was in-memory → lost on restart; no history of past runs.
 - [x] `pipeline_runs` table (id, trigger, status, started_at, finished_at,
@@ -138,7 +165,8 @@ Why: run state was in-memory → lost on restart; no history of past runs.
 |---|---|---|---|
 | A1 | Automation reliability layer | `822810c` | ✅ pushed (`49a67c8`) |
 | A2 | Semantic search + dedup | `226a5c8` | ✅ pushed |
-| A3 | Run history + persisted run-state | _pending_ | 🔨 built locally (tests green) |
+| A3 | Run history + persisted run-state | `1057dc3` | ✅ pushed |
+| A4 | Live progress + Stop | _pending_ | 🔨 built locally (tests green) |
 | B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
 | B2 | Tailored resume + ATS check | _pending_ | ⬜ |
 | B3 | Polish / differentiators | _pending_ | ⬜ |
