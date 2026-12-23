@@ -154,13 +154,27 @@ the portal shortlisted/rejected him. The scanner closes that loop.
       (`run_kind="status_scan"` — no phases/caps, Stop works) and in Run
       History as a "Status scan" trigger.
 
-### B2. Screener Q&A bank + full form auto-fill + first new platform
-- [ ] `qa_answer` table + Q&A Bank manager page (answer once, reuse forever).
-- [ ] Answer only from resume/profile facts; **never invent**; unknown → flag to user.
-- [ ] Full form auto-fill: text, dropdowns, radios, checkboxes, **file upload**,
-      multi-step (Continue→Submit).
-- [ ] Add the FIRST new platform (Cutshort or Foundit) on top of the A1 layer.
-      (TimesJobs / Shine / Wellfound next. LinkedIn/Indeed/Glassdoor: NO.)
+### B2. Screener Q&A bank + full form auto-fill + first new platform  [IN PROGRESS]
+- [x] `qa_answers` table (migration `f5a6b7c8d9e0`, normalized `question_key`
+      unique) + **Screener Q&A** page (add/edit/delete, standard-set starter
+      templates) + API (`/api/qa`).
+- [x] **Generic full-form auto-fill engine** (`engine/form_fill.py`,
+      portal-agnostic): collects visible fields + their labels (label[for],
+      wrapping label, aria-label, placeholder, preceding text); resolves each
+      to an answer — profile facts (name/email/phone/location/salary/
+      experience/availability/qualification) by keyword from the Q&A bank's
+      canonical questions, then the user's own questions (exact, then
+      >=80% token-overlap paraphrase); **never invents** — unmatched fields
+      stay blank and are reported. Fills text/selects/radios/checkboxes
+      (native setters + events so React portals accept them), uploads the
+      chosen resume, walks Continue/Next steps (capped at 6), and the submit
+      button — clicked only in REAL mode (dry-run stops at submit +
+      screenshot). Every step screenshotted; FillResult feeds the same
+      applied/needs_manual_action/failed contract as A1.
+- [ ] Add the FIRST new platform (Cutshort or Foundit — user to choose) on top
+      of the A1 layer: scraper for its public board + apply flow that calls
+      the form engine. (TimesJobs / Shine / Wellfound next.
+      LinkedIn/Indeed/Glassdoor: NO.)
 
 ### B3. Tailored resume + ATS check
 - [ ] Per-JD resume generated via the on-demand LLM → render HTML→PDF.
@@ -196,6 +210,6 @@ the portal shortlisted/rejected him. The scanner closes that loop.
 | A3 | Run history + persisted run-state | `1057dc3` | ✅ pushed |
 | A4 | Live progress + Stop | `ce046e0` | ✅ pushed |
 | B1 | Auto Status Scanner (portal status → Kanban + alerts) | _pending_ | 🔨 built locally (tests green) |
-| B2 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
+| B2 | Q&A bank + full form auto-fill + first platform | _pending_ | 🔨 in progress (bank + fill engine done; platform pending choice) |
 | B3 | Tailored resume + ATS check | _pending_ | ⬜ |
 | B4 | Polish / differentiators | _pending_ | ⬜ |

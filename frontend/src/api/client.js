@@ -34,5 +34,10 @@ export const fetchAlerts = (params) => api.get('/alerts', { params }).then(r => 
 export const fetchAlertCount = () => api.get('/alerts/count').then(r => r.data)
 export const markAlertRead = (id) => api.post(`/alerts/${id}/read`).then(r => r.data)
 export const markAllAlertsRead = () => api.post('/alerts/read-all').then(r => r.data)
+// B2: screener Q&A bank (answer once, auto-fill everywhere).
+export const fetchQaList = () => api.get('/qa').then(r => r.data)
+export const createQa = (payload) => api.post('/qa', payload).then(r => r.data)
+export const updateQa = (id, payload) => api.put(`/qa/${id}`, payload).then(r => r.data)
+export const deleteQa = (id) => api.delete(`/qa/${id}`).then(r => r.data)
 
 export default api

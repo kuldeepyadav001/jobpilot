@@ -20,4 +20,5 @@ __all__ = [
     "ApplyLog",
     "PipelineRun",
     "Alert",
+    "QaAnswer",
 ]

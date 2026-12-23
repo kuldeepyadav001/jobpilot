@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import {
   LayoutDashboard, Briefcase, Kanban as KanbanIcon, FileText, Mail, BarChart2,
   Settings as SettingsIcon, Search, Bell, User, HeartPulse, Compass, Sun, Moon, History,
+  MessageSquareText,
 } from 'lucide-react'
 
 import Landing from './pages/Landing'
@@ -17,6 +18,7 @@ import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
 import Monitoring from './pages/Monitoring'
 import Alerts from './pages/Alerts'
+import QA from './pages/QA'
 import { fetchAlertCount } from './api/client'
 
 const queryClient = new QueryClient({
@@ -30,6 +32,7 @@ const NAV_ITEMS = [
   { to: '/alerts', icon: Bell, label: 'Alerts' },
   { to: '/runs', icon: History, label: 'Run History' },
   { to: '/resumes', icon: FileText, label: 'Resumes' },
+  { to: '/qa', icon: MessageSquareText, label: 'Screener Q&A' },
   { to: '/responses', icon: Mail, label: 'Responses' },
   { to: '/analytics', icon: BarChart2, label: 'Analytics' },
   { to: '/monitoring', icon: HeartPulse, label: 'Health' },
@@ -199,6 +202,7 @@ export default function App() {
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/runs" element={<Runs />} />
                 <Route path="/resumes" element={<Resumes />} />
+                <Route path="/qa" element={<QA />} />
                 <Route path="/responses" element={<Responses />} />
                 <Route path="/analytics" element={<Analytics />} />
                 <Route path="/monitoring" element={<Monitoring />} />

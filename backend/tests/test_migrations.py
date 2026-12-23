@@ -38,7 +38,7 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"jobs", "applications", "resumes", "responses", "companies",
                 "status_history", "analytics_snapshot", "apply_log", "pipeline_runs",
-                "alerts"}.issubset(tables)
+                "alerts", "qa_answers"}.issubset(tables)
 
         # B1: user-facing status-change notifications
         alert_cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
@@ -69,6 +69,10 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
 
         # Alembic version recorded at head
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        assert version == "c8d9e0f1a2b3"
+        # B2: screener Q&A bank
+        qa_cols = {r[1] for r in conn.execute("PRAGMA table_info(qa_answers)")}
+        assert {"question", "question_key", "answer"}.issubset(qa_cols)
+
+        assert version == "f5a6b7c8d9e0"
     finally:
         conn.close()
