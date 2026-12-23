@@ -11,6 +11,7 @@ from core.database import get_db
 from models.apply_log import ApplyLog
 from models.pipeline_run import PipelineRun
 from scheduler.jobs import run_daily_automation_pipeline
+from engine.status_scan import run_status_scan
 from scheduler.run_state import (
     reset_run, finish_run, get_run_state, latest_run,
     get_events, request_stop, log_event,
@@ -40,6 +41,9 @@ class RunStatus(BaseModel):
     stop_requested: bool = False
     apply_today: dict = {}
     apply_cap: int = 0
+    # B1: what the active run is — "pipeline" (full cycle) or "status_scan"
+    # (the applied-statuses check). The LiveRunPanel adapts its UI to this.
+    run_kind: str = "pipeline"
 
 
 async def _background_run():
@@ -123,7 +127,28 @@ def pipeline_status(db: Session = Depends(get_db)):
         stop_requested=st.get("stop_requested", False),
         apply_today=apply_today,
         apply_cap=settings.daily_apply_cap,
+        run_kind=st.get("kind", "pipeline"),
     )
+
+
+async def _background_scan():
+    try:
+        await run_status_scan(trigger="manual")
+    except Exception as e:
+        finish_run("error", f"Status scan failed: {e}")
+
+
+@router.post("/status-scan", response_model=PipelineResponse)
+async def trigger_status_scan():
+    """B1: check the portals for status changes on our applications now
+    (the daily scheduled scan does the same on a cron)."""
+    with _run_lock:
+        if get_run_state()["running"]:
+            raise HTTPException(409, "A run is already in progress — wait for it to finish (or Stop it).")
+        reset_run(start=True, kind="status_scan")
+        asyncio.create_task(_background_scan())
+
+    return PipelineResponse(status="started", message="Status scan started in background.")
 
 
 @router.post("/stop")

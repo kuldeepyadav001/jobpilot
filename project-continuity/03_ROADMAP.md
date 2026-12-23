@@ -126,7 +126,35 @@ Why: run state was in-memory → lost on restart; no history of past runs.
 
 ## PHASE B — New Features (AFTER all Phase A is done)
 
-### B1. Screener Q&A bank + full form auto-fill + first new platform
+Order follows the user's feature list (status scanner first — "start it" given).
+
+### B1. Auto Status Scanner  [DONE — local]
+Why (user): after applying, the Kanban stopped at "Applied" — nobody told him
+the portal shortlisted/rejected him. The scanner closes that loop.
+- [x] Daily cron (STATUS_SCAN_TIME, default 18:00) + manual trigger
+      (Settings button / `POST /pipeline/status-scan`). READ-ONLY — it never
+      clicks apply/submit.
+- [x] Per portal with a session cookie: opens the My-Applications page
+      (Internshala `/account/my_applications/`, Naukri Application Status page)
+      in one headless Chromium (same cookie injection as the apply engine),
+      parses the listed applications (tolerant anchor-href + status-phrase
+      extraction; zero-row pages save a debug screenshot for tuning).
+- [x] Status vocabulary verified against portal docs (Internshala:
+      Applied/Seen/Shortlisted/Interview/Selected/Rejected; Naukri:
+      Applied/Sent/Viewed/Resume Viewed/Shortlisted/Not Shortlisted/
+      Contacted/Job Closed) → mapped to our Kanban statuses.
+- [x] Safe move rules (`should_update`): forward moves only; a portal
+      "rejected" is trusted (portal is truth) except it can't nuke an offer;
+      manual states (needs_manual_action/pending/failed) only yield to
+      decisive signals (responded-or-better / offer / rejected).
+- [x] Every change → `status_history` audit row (trigger="auto") + an **Alert**
+      (new `alerts` table, migration `c8d9e0f1a2b3`) + a live-feed line.
+- [x] UI: **Alerts** page (list, mark read / mark all) + topbar badge with
+      live unread count + sidebar nav item. Scan shows in the LiveRunPanel
+      (`run_kind="status_scan"` — no phases/caps, Stop works) and in Run
+      History as a "Status scan" trigger.
+
+### B2. Screener Q&A bank + full form auto-fill + first new platform
 - [ ] `qa_answer` table + Q&A Bank manager page (answer once, reuse forever).
 - [ ] Answer only from resume/profile facts; **never invent**; unknown → flag to user.
 - [ ] Full form auto-fill: text, dropdowns, radios, checkboxes, **file upload**,
@@ -134,13 +162,13 @@ Why: run state was in-memory → lost on restart; no history of past runs.
 - [ ] Add the FIRST new platform (Cutshort or Foundit) on top of the A1 layer.
       (TimesJobs / Shine / Wellfound next. LinkedIn/Indeed/Glassdoor: NO.)
 
-### B2. Tailored resume + ATS check
+### B3. Tailored resume + ATS check
 - [ ] Per-JD resume generated via the on-demand LLM → render HTML→PDF.
 - [ ] **ATS verification** of the resume PDF text layer (parseable + contact +
       keyword coverage) before applying.
 - [ ] Frontend: tailored-resume preview.
 
-### B3. Polish / differentiators (as needed)
+### B4. Polish / differentiators (as needed)
 - [ ] Semantic email-response classification (replace regex) — if recall suffers.
 - [ ] Cover-letter **approval gate** + a "reviewer" pass (research company, critique).
 - [ ] Interview-prep button (likely questions, on-demand LLM).
@@ -166,7 +194,8 @@ Why: run state was in-memory → lost on restart; no history of past runs.
 | A1 | Automation reliability layer | `822810c` | ✅ pushed (`49a67c8`) |
 | A2 | Semantic search + dedup | `226a5c8` | ✅ pushed |
 | A3 | Run history + persisted run-state | `1057dc3` | ✅ pushed |
-| A4 | Live progress + Stop | _pending_ | 🔨 built locally (tests green) |
-| B1 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
-| B2 | Tailored resume + ATS check | _pending_ | ⬜ |
-| B3 | Polish / differentiators | _pending_ | ⬜ |
+| A4 | Live progress + Stop | `ce046e0` | ✅ pushed |
+| B1 | Auto Status Scanner (portal status → Kanban + alerts) | _pending_ | 🔨 built locally (tests green) |
+| B2 | Q&A bank + full form auto-fill + first platform | _pending_ | ⬜ |
+| B3 | Tailored resume + ATS check | _pending_ | ⬜ |
+| B4 | Polish / differentiators | _pending_ | ⬜ |

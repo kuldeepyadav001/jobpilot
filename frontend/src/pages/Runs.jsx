@@ -111,8 +111,8 @@ export default function Runs() {
                   <div className="flex items-center gap-3 min-w-0">
                     <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${st.dot}`} />
                     <span className={`text-sm font-bold ${st.text}`}>{st.label}</span>
-                    <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${r.trigger === 'scheduled' ? 'bg-surface2 text-ink-faint' : 'bg-brand-soft text-brand-strong'}`}>
-                      {r.trigger}
+                    <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${r.trigger === 'scheduled' ? 'bg-surface2 text-ink-faint' : r.trigger === 'status_scan' ? 'bg-info/15 text-info' : 'bg-brand-soft text-brand-strong'}`}>
+                      {r.trigger === 'status_scan' ? 'Status scan' : r.trigger}
                     </span>
                     <span className="text-xs font-semibold text-ink-faint num shrink-0">
                       {fmtTime(r.started_at)} · {duration(r.started_at, r.finished_at)}

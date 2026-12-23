@@ -58,6 +58,9 @@ export default function LiveRunPanel() {
 
   if (!data?.running) return null
 
+  // B1: two kinds of live run — the full pipeline (phases apply) and the
+  // status scan (read-only; no phases, no apply caps).
+  const isScan = data.run_kind === 'status_scan'
   const phase = phaseFromStep(data.step)
   const events = [...(data.events || [])].reverse() // newest first
   const caps = data.apply_today || {}
@@ -83,7 +86,7 @@ export default function LiveRunPanel() {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2.5">
             <Activity className="w-4 h-4 text-brand animate-pulse" />
-            <span className="text-sm font-bold text-ink">Pipeline running</span>
+            <span className="text-sm font-bold text-ink">{isScan ? 'Status scan running' : 'Pipeline running'}</span>
             <span className="text-xs font-semibold text-ink-faint num">{fmtElapsed(data.started_at)}</span>
             {data.stop_requested && (
               <span className="text-[11px] font-bold text-warn bg-warn/10 border border-warn/30 rounded-md px-2 py-0.5">
@@ -100,19 +103,21 @@ export default function LiveRunPanel() {
           </button>
         </div>
 
-        {/* Phase stepper */}
-        <div className="flex items-center gap-1.5 mt-3.5">
-          {PHASES.map((p, i) => (
-            <div key={p} className="flex items-center gap-1.5 flex-1 min-w-0">
-              <div className={`h-1.5 rounded-full flex-1 ${
-                i < phase ? 'bg-brand/50' : i === phase ? 'bg-brand animate-pulse' : 'bg-surface3'
-              }`} />
-              <span className={`text-[10px] font-bold whitespace-nowrap ${
-                i === phase ? 'text-brand' : i < phase ? 'text-ink-soft' : 'text-ink-faint'
-              }`}>{p}</span>
-            </div>
-          ))}
-        </div>
+        {/* Phase stepper (pipeline runs only — a scan has no phases) */}
+        {!isScan && (
+          <div className="flex items-center gap-1.5 mt-3.5">
+            {PHASES.map((p, i) => (
+              <div key={p} className="flex items-center gap-1.5 flex-1 min-w-0">
+                <div className={`h-1.5 rounded-full flex-1 ${
+                  i < phase ? 'bg-brand/50' : i === phase ? 'bg-brand animate-pulse' : 'bg-surface3'
+                }`} />
+                <span className={`text-[10px] font-bold whitespace-nowrap ${
+                  i === phase ? 'text-brand' : i < phase ? 'text-ink-soft' : 'text-ink-faint'
+                }`}>{p}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="p-4">
@@ -130,7 +135,7 @@ export default function LiveRunPanel() {
             </div>
           ))}
         </div>
-        {capParts.length > 0 && (
+        {!isScan && capParts.length > 0 && (
           <p className="text-[11px] font-semibold text-ink-faint mt-3 pt-2.5 border-t border-line">
             Today's applications: {capParts.join(' · ')}
           </p>

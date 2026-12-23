@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { triggerPipeline, fetchPipelineStatus, fetchAppSettings, runScraperDiagnostics, fetchScraperDiagnosticsStatus, runJobCleanup } from '../api/client'
+import { triggerPipeline, triggerStatusScan, fetchPipelineStatus, fetchAppSettings, runScraperDiagnostics, fetchScraperDiagnosticsStatus, runJobCleanup } from '../api/client'
 import { fetchCookieHealth, checkSession } from '../api/client'
 import LiveRunPanel from '../components/LiveRunPanel'
 import { Play, Loader2, KeyRound, Cpu, Database, Mail, Timer, Radar, ExternalLink, Trash2 } from 'lucide-react'
@@ -42,6 +42,17 @@ export default function Settings() {
       queryClient.invalidateQueries({ queryKey: ['pipelineStatus'] })
     },
     onError: (err) => setLog(prev => [...prev, `[${new Date().toLocaleTimeString()}] ERROR: ${err.response?.data?.detail || err.message || "Failed to start pipeline run."}`]),
+  })
+
+  // B1: manual status scan (read-only portal status check).
+  const scanMutation = useMutation({
+    mutationFn: triggerStatusScan,
+    onMutate: () => setLog(prev => [...prev, `[${new Date().toLocaleTimeString()}] Submitting status scan...`]),
+    onSuccess: (data) => {
+      setLog(prev => [...prev, `[${new Date().toLocaleTimeString()}] STARTED: ${data.message}`])
+      queryClient.invalidateQueries({ queryKey: ['pipelineStatus'] })
+    },
+    onError: (err) => setLog(prev => [...prev, `[${new Date().toLocaleTimeString()}] ERROR: ${err.response?.data?.detail || err.message || "Failed to start status scan."}`]),
   })
 
   const { data: cookies = [] } = useQuery({ queryKey: ['cookieHealth'], queryFn: fetchCookieHealth, refetchInterval: 60000 })
@@ -113,8 +124,24 @@ export default function Settings() {
           onClick={() => { if (isRealMode && !window.confirm("This will send REAL applications to employers. Continue?")) return; runMutation.mutate() }}
           disabled={isRunning}
           className="btn-primary">
-          {isRunning ? <><Loader2 className="w-4 h-4 animate-spin" /> Running Pipeline…</> : <><Play className="w-4 h-4" /> {isRealMode ? 'Run Full Pipeline (Applies)' : 'Run Full Pipeline (Dry-run)'}</>}
+          {isRunning ? <><Loader2 className="w-4 h-4 animate-spin" /> Running…</> : <><Play className="w-4 h-4" /> {isRealMode ? 'Run Full Pipeline (Applies)' : 'Run Full Pipeline (Dry-run)'}</>}
         </button>
+
+        {/* B1: manual status scan (also runs daily on a schedule) */}
+        <div className="pt-3 border-t border-line">
+          <button
+            onClick={() => scanMutation.mutate()}
+            disabled={isRunning}
+            className="w-full text-[13px] font-bold rounded-lg px-4 py-2.5 border border-line text-ink-soft hover:bg-surface2 hover:text-ink transition-colors disabled:opacity-50">
+            <Radar className="w-4 h-4 inline mr-2 -mt-px" />
+            Scan applied jobs for status changes now
+          </button>
+          <p className="text-[11px] text-ink-faint mt-2">
+            Read-only: checks your My-Applications pages on each portal and moves Kanban cards
+            for any changes (viewed / shortlisted / interview / rejected). Also runs daily —
+            alerts appear on the <a href="#/alerts" className="text-brand font-semibold hover:underline">Alerts</a> page.
+          </p>
+        </div>
 
         {log.length > 0 && (
           <div className="space-y-1">

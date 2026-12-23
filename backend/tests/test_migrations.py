@@ -37,7 +37,13 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
         # All core tables present (A3 added pipeline_runs)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"jobs", "applications", "resumes", "responses", "companies",
-                "status_history", "analytics_snapshot", "apply_log", "pipeline_runs"}.issubset(tables)
+                "status_history", "analytics_snapshot", "apply_log", "pipeline_runs",
+                "alerts"}.issubset(tables)
+
+        # B1: user-facing status-change notifications
+        alert_cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+        assert {"portal", "job_title", "company", "old_status", "new_status",
+                "portal_note", "read_at"}.issubset(alert_cols)
 
         # A3: durable run-history columns
         run_cols = {r[1] for r in conn.execute("PRAGMA table_info(pipeline_runs)")}
@@ -63,6 +69,6 @@ def test_upgrade_head_creates_expected_schema(tmp_path):
 
         # Alembic version recorded at head
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-        assert version == "e7a9c1d3f5b2"
+        assert version == "c8d9e0f1a2b3"
     finally:
         conn.close()

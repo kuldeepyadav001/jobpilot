@@ -5,6 +5,7 @@ from loguru import logger
 from core.config import settings
 from scheduler.jobs import run_daily_automation_pipeline
 from engine.maintenance import cleanup_stale_jobs
+from engine.status_scan import run_status_scan
 from core.database import SessionLocal
 
 # Initialize background scheduler with a single execution thread to prevent database locks
@@ -41,6 +42,21 @@ def run_weekly_cleanup_wrapper():
         db.close()
 
 
+def run_status_scan_wrapper():
+    """B1: the daily applied-statuses check (separate from the pipeline — it
+    never scrapes or applies, it only reads portal status)."""
+    logger.info("[Scheduler] Executing scheduled status scan...")
+    asyncio.run(run_status_scan(trigger="scheduled"))
+
+
+def _parse_hhmm(value: str, default_hour: int = 18, default_minute: int = 0):
+    try:
+        h, m = value.split(":")
+        return int(h), int(m)
+    except Exception:
+        return default_hour, default_minute
+
+
 def start_scheduler():
     """Starts the background scheduler daemon."""
     if scheduler.running:
@@ -65,6 +81,18 @@ def start_scheduler():
         minute=0,
         id='weekly_job_cleanup'
     )
+
+    # 3. B1: daily status scan of applied jobs (STATUS_SCAN_TIME, default 18:00).
+    if settings.status_scan_enabled:
+        hour, minute = _parse_hhmm(settings.status_scan_time)
+        scheduler.add_job(
+            run_status_scan_wrapper,
+            'cron',
+            hour=hour,
+            minute=minute,
+            id='daily_status_scan'
+        )
+        logger.info(f"[Scheduler] Status scan scheduled daily at {hour:02d}:{minute:02d}")
 
     scheduler.start()
     logger.info("[Scheduler] Engine started successfully.")

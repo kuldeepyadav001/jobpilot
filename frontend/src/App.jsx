@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, NavLink, Link, useLocation } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import {
   LayoutDashboard, Briefcase, Kanban as KanbanIcon, FileText, Mail, BarChart2,
   Settings as SettingsIcon, Search, Bell, User, HeartPulse, Compass, Sun, Moon, History,
@@ -16,6 +16,8 @@ import Responses from './pages/Responses'
 import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
 import Monitoring from './pages/Monitoring'
+import Alerts from './pages/Alerts'
+import { fetchAlertCount } from './api/client'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } }
@@ -25,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/feed', icon: Briefcase, label: 'Job Feed' },
   { to: '/kanban', icon: KanbanIcon, label: 'Pipeline' },
+  { to: '/alerts', icon: Bell, label: 'Alerts' },
   { to: '/runs', icon: History, label: 'Run History' },
   { to: '/resumes', icon: FileText, label: 'Resumes' },
   { to: '/responses', icon: Mail, label: 'Responses' },
@@ -52,6 +55,26 @@ function BrandMark() {
     <div className="w-8 h-8 rounded-lg bg-brand text-white flex items-center justify-center">
       <Compass className="w-[18px] h-[18px]" strokeWidth={2.2} />
     </div>
+  )
+}
+
+function AlertBell() {
+  const { data } = useQuery({
+    queryKey: ['alert-count'],
+    queryFn: fetchAlertCount,
+    refetchInterval: 30000,
+    retry: false,
+  })
+  const n = data?.unread || 0
+  return (
+    <Link to="/alerts" className="relative p-2 rounded-lg text-ink-soft hover:bg-surface2 hover:text-ink transition-colors" aria-label="Alerts">
+      <Bell className="w-[18px] h-[18px]" />
+      {n > 0 && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-danger text-white text-[10px] font-bold flex items-center justify-center num">
+          {n > 99 ? '99+' : n}
+        </span>
+      )}
+    </Link>
   )
 }
 
@@ -135,11 +158,8 @@ function Layout({ children, dark, setDark }) {
               {dark ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
             </button>
 
-            {/* Notifications */}
-            <button className="relative p-2 rounded-lg text-ink-soft hover:bg-surface2 hover:text-ink transition-colors" aria-label="Notifications">
-              <Bell className="w-[18px] h-[18px]" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-danger rounded-full ring-2 ring-surface"></span>
-            </button>
+            {/* Notifications (B1: live unread-alert count) */}
+            <AlertBell />
 
             <div className="w-px h-6 bg-line mx-1"></div>
 
@@ -176,6 +196,7 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/feed" element={<Feed />} />
                 <Route path="/kanban" element={<Kanban />} />
+                <Route path="/alerts" element={<Alerts />} />
                 <Route path="/runs" element={<Runs />} />
                 <Route path="/resumes" element={<Resumes />} />
                 <Route path="/responses" element={<Responses />} />

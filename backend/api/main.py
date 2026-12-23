@@ -31,6 +31,7 @@ from api.routes import (
     responses,
     system,
     scrapers,
+    alerts,
     settings as settings_route,
 )
 from scheduler.scheduler import start_scheduler, shutdown_scheduler
@@ -64,6 +65,7 @@ app.include_router(applications.router, prefix="/api")
 app.include_router(resumes.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
 app.include_router(pipeline.router, prefix="/api")
+app.include_router(alerts.router, prefix="/api")
 app.include_router(responses.router, prefix="/api")
 app.include_router(settings_route.router, prefix="/api")
 app.include_router(system.router, prefix="/api")

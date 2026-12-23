@@ -58,3 +58,35 @@
   real mode unchanged). Keeps dry cycles light — matches "one thing in RAM".
 - No new DB table (pipeline_runs.status already a free string; 'stopped' is a
   new value, no migration).
+
+## 2026-08-30 — Batch B1: Auto Status Scanner (the "what happened?" loop)
+- User's feature list item 2, now Phase B (Phase A fully done: A1–A4 pushed).
+- **Scope**: daily cron (STATUS_SCAN_TIME, default 18:00) + manual trigger
+  (Settings button, `POST /pipeline/status-scan`) that opens each portal's
+  My-Applications page with the user's session cookie (same mechanism as the
+  apply engine), parses the listed applications, and moves Kanban cards for
+  status changes. READ-ONLY by design — it never clicks apply/submit, so it
+  can't accidentally act.
+- **Status vocabulary verified from portal docs**: Internshala
+  Applied/Seen/Shortlisted/Interview/Selected/Rejected; Naukri
+  Applied/Sent/Viewed/Resume Viewed/Shortlisted/Not Shortlisted/
+  Contacted by Email/Job Closed. Mapped in `engine/status_mapping.py`.
+- **Safe move rules**: forward-only within stages (applied<viewed<
+  responded<interview<offer); a portal "rejected" is trusted except it can't
+  overwrite an "offer"; manual states (needs_manual_action/pending/failed)
+  only yield to decisive signals (responded-or-better/offer/rejected). This
+  means the user's manual Kanban edits are never clobbered by a portal read.
+- **Matching**: portal job token (Internshala slug / Naukri nid) extracted
+  from the row href and matched to Job.url; normalized-title fallback.
+- **Tolerant parsing**: the portals' DOMs can't be verified from the build
+  machine, so the parser looks for job-like anchors + status phrases in the
+  row text; a zero-row page saves data/status_scan_debug_<portal>.png so the
+  first live scan can be tuned in minutes. Expected, documented.
+- **Alerts**: new `alerts` table (migration `c8d9e0f1a2b3`) + API
+  (list/count/read/read-all) + Alerts page + topbar unread badge + sidebar
+  item. Scanner also writes the durable audit row to the existing
+  `status_history` table (trigger="auto") — no duplicate mechanism.
+- **Runs**: a scan reuses the A3/A4 run machinery — pipeline_runs row
+  (trigger distinguishes), LiveRunPanel (run_kind="status_scan" → no
+  phases/caps, Stop works), Run History "Status scan" chip.
+- Settings: STATUS_SCAN_ENABLED / STATUS_SCAN_TIME (documented in .env.example).

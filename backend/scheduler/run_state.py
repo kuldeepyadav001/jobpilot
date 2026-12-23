@@ -21,6 +21,7 @@ _run_lock = threading.Lock()
 _state = {
     "running": False,
     "status": "idle",           # idle | running | success | error
+    "kind": "pipeline",         # B1: what the active run IS — pipeline | status_scan
     "message": "No run yet.",
     "step": None,               # e.g. "Scraping keyword 3/10", "Scoring", "Applying"
     "started_at": None,
@@ -62,11 +63,13 @@ def should_stop() -> bool:
         return _state["running"] and _state["stop_requested"]
 
 
-def reset_run(start: bool) -> None:
+def reset_run(start: bool, kind: str = "pipeline") -> None:
     with _run_lock:
         _state["running"] = start
+        _state["kind"] = kind
         _state["status"] = "running" if start else "idle"
-        _state["message"] = "Pipeline cycle started." if start else "No run yet."
+        _state["message"] = ("Pipeline cycle started." if kind == "pipeline"
+                             else "Status scan started.") if start else "No run yet."
         _state["step"] = None
         _state["started_at"] = time.time() if start else None
         _state["last_activity_at"] = time.time() if start else None

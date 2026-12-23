@@ -28,5 +28,11 @@ export const triggerPipeline = () => api.post('/pipeline/run').then(r => r.data)
 export const fetchPipelineStatus = () => api.get('/pipeline/status').then(r => r.data)
 export const stopPipeline = () => api.post('/pipeline/stop').then(r => r.data)
 export const fetchPipelineRuns = (params) => api.get('/pipeline/runs', { params }).then(r => r.data)
+// B1: auto status scanner (reads portal status for our applications — read-only).
+export const triggerStatusScan = () => api.post('/pipeline/status-scan').then(r => r.data)
+export const fetchAlerts = (params) => api.get('/alerts', { params }).then(r => r.data)
+export const fetchAlertCount = () => api.get('/alerts/count').then(r => r.data)
+export const markAlertRead = (id) => api.post(`/alerts/${id}/read`).then(r => r.data)
+export const markAllAlertsRead = () => api.post('/alerts/read-all').then(r => r.data)
 
 export default api

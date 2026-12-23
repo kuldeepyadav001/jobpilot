@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     search_location: str = "remote"
     # How many cards to pull per portal per keyword in one scrape cycle.
     max_per_portal: int = 5
+    # B1 — Auto Status Scanner: daily cron (HH:MM, server tz) that re-reads the
+    # portals' My-Applications pages and moves the Kanban cards for any status
+    # changes (viewed / shortlisted / interview / rejected …). Read-only — it
+    # never applies or submits anything. Manual trigger: the UI / POST
+    # /pipeline/status-scan.
+    status_scan_enabled: bool = True
+    status_scan_time: str = "18:00"
+
     # Which Internshala sections to scrape. Comma list of any of: jobs, internships.
     #   jobs         -> only  /jobs/{kw}-jobs          (annual salary)
     #   internships  -> only /internships/{kw}-internships (monthly stipend)
