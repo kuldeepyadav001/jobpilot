@@ -36,7 +36,7 @@ class PlaywrightApplyEngine(BaseBrowser):
 
     # ------------------------------------------------- single-session entry point
     async def run_apply(self, job_url: str, portal: str, cover_letter: str,
-                        method: str = "auto") -> ApplyResult:
+                        method: str = "auto", resume_file: Optional[str] = None) -> ApplyResult:
         """Detect the apply method and apply, all in ONE browser session.
 
         Returns an ApplyResult:
@@ -49,7 +49,9 @@ class PlaywrightApplyEngine(BaseBrowser):
                                reason=REASON_OK, detail="manual apply requested")
 
         cookie_string = os.getenv(f"{portal.upper()}_COOKIE", "")
-        domain = f".{portal}.com"
+        # Most portals are .<name>.com — Cutshort's jobseeker board lives on
+        # cutshort.io (cutshort.ai is the employer product).
+        domain = {"cutshort": ".cutshort.io"}.get(portal, f".{portal}.com")
         page = await self.init_browser(cookie_string=cookie_string, domain=domain)
         try:
             await safe_goto(page, job_url)
@@ -66,6 +68,14 @@ class PlaywrightApplyEngine(BaseBrowser):
                 return await self._apply_internshala_on_page(page, cover_letter)
             if portal == "naukri":
                 return await self._apply_naukri_on_page(page, cover_letter)
+            if portal == "cutshort":
+                if not cookie_string:
+                    return ApplyResult(
+                        status="needs_manual_action", method="portal",
+                        reason=REASON_NOT_LOGGED_IN,
+                        detail="CUTSHORT_COOKIE is not set in .env — add it (see Settings) to auto-apply on Cutshort.",
+                    )
+                return await self._apply_cutshort_on_page(page, cover_letter, resume_file)
 
             logger.info(f"[Apply] Portal '{portal}' has no supported auto-submit -> manual.")
             return ApplyResult(status="needs_manual_action", method="manual",
@@ -132,7 +142,7 @@ class PlaywrightApplyEngine(BaseBrowser):
     # Keep the old public signature (back-compat / tests).
     async def detect_apply_method(self, job_url: str, portal: str) -> Tuple[str, Optional[str]]:
         cookie_string = os.getenv(f"{portal.upper()}_COOKIE", "")
-        domain = f".{portal}.com"
+        domain = {"cutshort": ".cutshort.io"}.get(portal, f".{portal}.com")
         page = await self.init_browser(cookie_string=cookie_string, domain=domain)
         try:
             await safe_goto(page, job_url)
@@ -272,6 +282,83 @@ class PlaywrightApplyEngine(BaseBrowser):
             return await self._fail(page, REASON_NOT_CONFIRMED, "could not confirm submission")
         except Exception as e:
             logger.error(f"[Portal Apply] Error: {e}")
+            return await self._fail(page, REASON_ERROR, str(e))
+
+    # ------------------------------------------------- Cutshort (B2: form engine)
+    @staticmethod
+    def _load_qa_pairs():
+        """The Screener Q&A bank as [(question_key, answer)] for the fill
+        engine. Never blocks the apply: on any problem we return [] and the
+        form simply leaves those fields blank (never invented)."""
+        try:
+            from core.database import SessionLocal
+            from models.qa_answer import QaAnswer
+            db = SessionLocal()
+            try:
+                return [(q.question_key, q.answer) for q in db.query(QaAnswer).all()]
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"[Cutshort] Q&A bank load failed: {e}")
+            return []
+
+    async def _apply_cutshort_on_page(self, page, cover_letter: str,
+                                      resume_file: Optional[str]) -> ApplyResult:
+        """B2: Cutshort applications are real forms (profile facts, resume
+        upload, screener questions) — handed to the generic form engine,
+        which fills from the Q&A bank, uploads the chosen resume, walks the
+        steps, and (real mode only) submits. Dry-run stops at the submit step
+        with a screenshot, same contract as the other portals."""
+        import time as _t
+        from engine.form_fill import run_form_fill
+
+        try:
+            body_low = (await page.inner_text("body"))[:3000].lower()
+            if "already applied" in body_low or "withdraw application" in body_low:
+                return ApplyResult(status="applied", reason=REASON_OK, detail="already applied")
+
+            apply_btn = (
+                await page.query_selector("button:has-text('Apply')")
+                or await page.query_selector("a:has-text('Apply')")
+            )
+            if not apply_btn:
+                return await self._fail(page, REASON_NO_APPLY_BUTTON,
+                                        "no Apply button (job may be filled or require a profile upgrade)")
+
+            await apply_btn.click()
+            await settle(page)
+
+            url = page.url.lower()
+            if any(m in url for m in ("login", "signin", "sign-in", "auth", "register")):
+                return await self._fail(page, REASON_NOT_LOGGED_IN, "Cutshort cookie missing or stale")
+
+            try:
+                await page.wait_for_selector("input, textarea, select", timeout=12000)
+            except Exception:
+                return await self._fail(page, REASON_NO_SUBMIT, "application form did not appear")
+
+            shot_dir = os.path.join(settings.screenshot_dir, f"cutshort_{int(_t.time())}")
+            fill = await run_form_fill(
+                page,
+                qa_pairs=self._load_qa_pairs(),
+                resume_file=resume_file,
+                dry_run=settings.apply_mode != "real",
+                shot_dir=shot_dir,
+                max_steps=6,
+            )
+
+            if fill.submit_clicked and fill.ok:
+                return ApplyResult(status="applied", reason=REASON_OK,
+                                   detail=f"submitted via form fill ({len(fill.filled)} field(s) filled)")
+            if fill.ok and not fill.submit_clicked:
+                # Dry-run stopped at the submit step.
+                shot = await capture_failure(page, "dry_run_stop", settings.screenshot_dir)
+                return ApplyResult(status="needs_manual_action", reason=REASON_OK,
+                                   detail="DRY_RUN: stopped before submit", screenshot_path=shot)
+            return await self._fail(page, "form_incomplete",
+                                    f"{fill.reason}" + (f" | unmatched: {', '.join(fill.unmatched[:4])}" if fill.unmatched else ""))
+        except Exception as e:
+            logger.error(f"[Apply] Cutshort error: {e}")
             return await self._fail(page, REASON_ERROR, str(e))
 
     # Wrapper (back-compat / tests): status string out, browser lifecycle managed.

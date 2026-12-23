@@ -108,7 +108,12 @@ async def execute_job_application(
     if method in ("auto", "portal"):
         from engine.apply import PlaywrightApplyEngine  # lazy: avoid importing Playwright otherwise
         engine = PlaywrightApplyEngine(headless=True)
-        result = await engine.run_apply(job.url, job.portal, cover_letter, method=method)
+        # B2: the chosen resume's file is what the Cutshort form engine uploads
+        # (other portals ignore it).
+        result = await engine.run_apply(
+            job.url, job.portal, cover_letter, method=method,
+            resume_file=resume.file_path if resume else None,
+        )
 
         # Auto-detection may find a recruiter mailto on the page -> send it below.
         if result.status == "email" and result.email:

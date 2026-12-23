@@ -90,3 +90,44 @@
   (trigger distinguishes), LiveRunPanel (run_kind="status_scan" → no
   phases/caps, Stop works), Run History "Status scan" chip.
 - Settings: STATUS_SCAN_ENABLED / STATUS_SCAN_TIME (documented in .env.example).
+
+## 2026-08-30 — Batch B2: Screener Q&A bank + form auto-fill + Cutshort
+- **Q&A bank** (`qa_answers`, migration `f5a6b7c8d9e0`): answer a screener
+  question once, reuse on every form. Normalized `question_key` (unique) so
+  re-worded duplicates 409. API `/api/qa` + "Screener Q&A" page (add/edit/
+  delete, standard-set starter templates). The bank doubles as the profile
+  fact source (name/email/phone/location/salary/experience/availability/
+  qualification) — the first eight canonical questions feed the auto-filler.
+- **Form auto-fill engine** (`engine/form_fill.py`, portal-agnostic):
+  collects visible fields + labels; resolves each label to an answer —
+  profile facts by keyword first, then the user's own questions (exact key,
+  then >=80% token-overlap paraphrase so "why are you interested" still hits
+  "tell us why you are interested in this role"). **Never invents**: no match
+  => field left blank + reported as unmatched. Fills via native input setters
+  + events (React portals accept it), uploads the chosen resume, walks
+  Continue/Next steps (capped at 6), submit clicked only in REAL mode
+  (dry-run stops at submit + screenshot, same contract as A1). Every step
+  screenshotted; FillResult -> applied / needs_manual_action / failed.
+- **Cutshort** (user's pick over Foundit): jobseeker board is
+  **cutshort.io** (cutshort.ai = employer product — the 404 told us). No
+  free-text search: fixed catalogue of skill pages; SEARCH_KEYWORDS map to
+  slugs (python developer→python-jobs, backend developer→
+  backend-developer-jobs, …). Unknown keyword => skip + warning (never
+  guessed). Browsing is public; cards are SSR and already contain skills +
+  description (no per-job fetch). Salary is ANNUAL ₹ (₹50L = 5,000,000; no
+  suffix = absolute annual). ONE Chromium at a time preserved in the scrape
+  loop; stop-aware like the other portals.
+- **Live-verified in the sandbox** (Chromium installed): 50 real cards parsed
+  from /jobs/python-jobs — titles, companies, cities, salaries (₹5L-₹25L →
+  500000-2500000), experience line, URLs. Parser bug found+fixed: the card's
+  "Posted by <recruiter>" line initially shadowed the real meta line (the one
+  with "·" separators).
+- **Apply wiring**: apply engine dispatches cutshort → Apply button → form →
+  form engine (Q&A + resume upload). `CUTSHORT_COOKIE` (new .env key,
+  domain .cutshort.io) required to auto-apply; missing cookie => clean
+  needs_manual_action "cookie missing" (no browser detour). Session-check +
+  cookie-health + Feed filter now include cutshort.
+- Honest caveat (as with B1): the APPLY form's DOM can't be verified without
+  the user's Cutshort session — the generic engine is tolerant + screenshots
+  every step, so the first real run is the tuning session (screenshot
+  directory per job under screenshots/cutshort_<ts>/).

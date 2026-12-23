@@ -43,6 +43,7 @@ def check_cookie_health():
     portals = [
         {"name": "internshala", "env_key": "INTERNSHALA_COOKIE"},
         {"name": "naukri", "env_key": "NAUKRI_COOKIE"},
+        {"name": "cutshort", "env_key": "CUTSHORT_COOKIE"},
     ]
 
     results = []

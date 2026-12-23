@@ -154,7 +154,7 @@ the portal shortlisted/rejected him. The scanner closes that loop.
       (`run_kind="status_scan"` — no phases/caps, Stop works) and in Run
       History as a "Status scan" trigger.
 
-### B2. Screener Q&A bank + full form auto-fill + first new platform  [IN PROGRESS]
+### B2. Screener Q&A bank + full form auto-fill + first new platform  [DONE — local]
 - [x] `qa_answers` table (migration `f5a6b7c8d9e0`, normalized `question_key`
       unique) + **Screener Q&A** page (add/edit/delete, standard-set starter
       templates) + API (`/api/qa`).
@@ -171,10 +171,22 @@ the portal shortlisted/rejected him. The scanner closes that loop.
       button — clicked only in REAL mode (dry-run stops at submit +
       screenshot). Every step screenshotted; FillResult feeds the same
       applied/needs_manual_action/failed contract as A1.
-- [ ] Add the FIRST new platform (Cutshort or Foundit — user to choose) on top
-      of the A1 layer: scraper for its public board + apply flow that calls
-      the form engine. (TimesJobs / Shine / Wellfound next.
-      LinkedIn/Indeed/Glassdoor: NO.)
+- [x] **Cutshort** (user's choice). Board is cutshort.io (cutshort.ai is the
+      employer product). NO free-text search — a fixed catalogue of skill pages
+      (/jobs/python-jobs, /jobs/backend-developer-jobs, /jobs/devops-jobs, …);
+      keywords map to slugs (unknown keywords skip with a warning, never
+      guessed). Browsing is public (no cookie); each SSR card already carries
+      the skills + description, so no per-job detail fetch. Salary parsed as
+      annual ₹ (₹50L → 5,000,000). **Live-verified in the sandbox**: parsed 50
+      real cards from /jobs/python-jobs (titles, companies, cities, salaries,
+      experience). Wired into the one-browser scrape loop (stop-aware), the
+      registry, session-check, cookie-health, Feed filter.
+- [x] Apply flow: `engine/apply.py` dispatches cutshort → click Apply →
+      wait for the form → the generic form engine (Q&A bank + resume upload +
+      multi-step + dry-run stop). No CUTSHORT_COOKIE → clean needs_manual
+      "cookie missing" instead of a browser detour.
+- Remaining for a future batch: TimesJobs / Shine / Wellfound.
+  LinkedIn/Indeed/Glassdoor: NO.
 
 ### B3. Tailored resume + ATS check
 - [ ] Per-JD resume generated via the on-demand LLM → render HTML→PDF.
@@ -210,6 +222,6 @@ the portal shortlisted/rejected him. The scanner closes that loop.
 | A3 | Run history + persisted run-state | `1057dc3` | ✅ pushed |
 | A4 | Live progress + Stop | `ce046e0` | ✅ pushed |
 | B1 | Auto Status Scanner (portal status → Kanban + alerts) | _pending_ | 🔨 built locally (tests green) |
-| B2 | Q&A bank + full form auto-fill + first platform | _pending_ | 🔨 in progress (bank + fill engine done; platform pending choice) |
+| B2 | Q&A bank + form auto-fill + first platform (Cutshort) | `eb6777b` + _pending_ | 🔨 built locally (tests green, scraper live-verified) |
 | B3 | Tailored resume + ATS check | _pending_ | ⬜ |
 | B4 | Polish / differentiators | _pending_ | ⬜ |

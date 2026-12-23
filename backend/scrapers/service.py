@@ -9,6 +9,7 @@ from scrapers.internshala import InternshalaScraper
 from scrapers.naukri import NaukriScraper
 from scrapers.registry import build_scraper, scraper_ids
 from scrapers.freshersworld import FreshersworldScraper
+from scrapers.cutshort import CutshortScraper
 
 _JOB_TYPE_WORDS = re.compile(r"\b(internship|intern|trainee|apprentice|co-op|coop)\b", re.IGNORECASE)
 
@@ -145,9 +146,11 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
     internshala = InternshalaScraper()
     naukri = NaukriScraper()
     freshersworld = FreshersworldScraper()
+    cutshort = CutshortScraper()
     internshala.close_browser_on_scrape = False
     naukri.close_browser_on_scrape = False
     freshersworld.close_browser_on_scrape = False
+    cutshort.close_browser_on_scrape = False
 
     # Jobs we already have descriptions for — skip re-fetching them (huge speedup).
     known = _known_urls(db)
@@ -219,6 +222,38 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
         # Close the Naukri browser before the next portal (ONE Chromium at a time).
         await naukri.close()
 
+        # --- Cutshort (jobs only; skill-page catalogue, no free-text search) ---
+        # Skipped when the user chose internships-only (Cutshort has no internships).
+        if not skip_naukri:
+            for kw in internshala_kws:
+                if should_stop and should_stop():
+                    logger.info("[Scraper] Stop requested — ending scrape loop (partial results kept).")
+                    return total_stats
+                counter += 1
+                if on_progress:
+                    try:
+                        on_progress(counter, f"Cutshort: {kw}")
+                    except Exception:
+                        pass
+                logger.info(f"Scraping Cutshort '{kw}'")
+                try:
+                    raw = await cutshort.scrape(
+                        keyword=kw, location=location, max_results=max_per_portal,
+                        enrich=True, skip_urls=known, job_type="job",
+                    )
+                    stats = save_scraped_jobs(db, raw)
+                    known.update(j.url for j in raw)
+                except Exception as e:
+                    logger.error(f"[Scraper] Cutshort '{kw}' failed (isolated): {e}")
+                    stats = {"saved": 0, "enriched": 0, "skipped": 0, "blacklisted": 0}
+                for key in total_stats:
+                    total_stats[key] += stats.get(key, 0)
+        else:
+            logger.info("[Scraper] Internships-only mode: skipping Cutshort (jobs only).")
+
+        # Close the Cutshort browser before the next portal (ONE Chromium at a time).
+        await cutshort.close()
+
         # --- Freshersworld (supports jobs AND internships; uses broad keywords) ---
         for jt in job_types:
             for kw in internshala_kws:
@@ -252,6 +287,7 @@ async def run_all_scrapers(db: Session, keywords: List[str], location: str = "re
         # Safety net — no-ops for any portal already closed above.
         await internshala.close()
         await naukri.close()
+        await cutshort.close()
         await freshersworld.close()
 
     logger.info(f"Completed multi-keyword scraper run. Aggregated stats: {total_stats}")

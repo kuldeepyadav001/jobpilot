@@ -132,6 +132,10 @@ async def _check_session(portal: str) -> SessionCheck:
         start_url = "https://www.naukri.com/mnjuser/homepage"  # logged-in dashboard
         cookie_env = os.getenv("NAUKRI_COOKIE", "")
         domain = ".naukri.com"
+    elif portal == "cutshort":
+        start_url = "https://cutshort.io/profile"  # logged-in profile
+        cookie_env = os.getenv("CUTSHORT_COOKIE", "")
+        domain = ".cutshort.io"
     else:
         start_url = "https://internshala.com/student/dashboard"  # logged-in dashboard
         cookie_env = os.getenv("INTERNSHALA_COOKIE", "")

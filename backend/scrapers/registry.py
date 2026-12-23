@@ -17,6 +17,7 @@ from scrapers.base import BaseScraper
 from scrapers.internshala import InternshalaScraper
 from scrapers.naukri import NaukriScraper
 from scrapers.freshersworld import FreshersworldScraper
+from scrapers.cutshort import CutshortScraper
 
 
 def _registry() -> Dict[str, Type[BaseScraper]]:
@@ -24,6 +25,7 @@ def _registry() -> Dict[str, Type[BaseScraper]]:
         "internshala": InternshalaScraper,
         "naukri": NaukriScraper,
         "freshersworld": FreshersworldScraper,
+        "cutshort": CutshortScraper,
     }
 
 
